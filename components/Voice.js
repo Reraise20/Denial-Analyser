@@ -42,6 +42,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
   const run = useRef(0);          // a new number ends the conversation that was running
   const ear = useRef(null), finishEar = useRef(null), finishSpeech = useRef(null);
   const skipped = useRef(new Set()), step = useRef(0), phase = useRef("claim"); // phase: claim, checking, answer
+  const greeted = useRef(false);  // the full welcome is said once per visit
   const queued = useRef("");      // an answer given by a button
   const live = useRef({});
   live.current = { claim, group, known, busy, answer, error, muted, onFill, onAnalyze, onReset, onTab, guides };
@@ -152,6 +153,13 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
     setFresh(Object.keys(c));
   }
 
+  function welcome(lead) {
+    const first = !greeted.current;
+    greeted.current = true;
+    if (first) return "Hi, welcome to Denial Analyzer. Which denial is bothering you today?";
+    return lead ? `${lead} Which denial is bothering you?` : "Okay, which denial is next?";
+  }
+
   async function talkClaim() {
     silence();
     const id = run.current, on = () => run.current === id;
@@ -161,7 +169,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
       const q = forced || nextQuestion(), c = live.current.claim, empty = !c.code && !c.denied && !forced;
       forced = "";
       if (q === "confirm") await say(`${lead} ${readBack()}. Shall I check it?`.trim(), "Say “yes”, or correct any detail, like “the payer is Aetna”.", `${lead} ${readBack(true)}. Shall I check it?`.trim());
-      else if (empty && !misses) await say(`${lead} Tell me about the denial.`.trim(), `For example: “${EXAMPLE}”`);
+      else if (empty && !misses) await say(welcome(lead), `For example: “${EXAMPLE}”`);
       else if (which) await say("Which of those was denied?", QUESTIONS.cpt[1]);
       else await say(`${lead} ${QUESTIONS[q][0]}`.trim(), QUESTIONS[q][1]);
       if (!on()) return;
