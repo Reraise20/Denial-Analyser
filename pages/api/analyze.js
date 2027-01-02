@@ -112,7 +112,7 @@ async function coverageLookup(state, cpt, icd10) {
 const STATE_MACS = [
   ["Noridian", /noridian/i, ["california","hawaii","nevada","alaska","arizona","idaho","montana","north dakota","oregon","south dakota","utah","washington","wyoming"]],
   ["WPS", /\bwps\b|wisconsin physicians/i, ["iowa","kansas","missouri","nebraska","indiana","michigan"]],
-  ["NGS", /national government services|\bngs\b/i, ["illinois","minnesota","wisconsin","connecticut","maine","massachusetts","new hampshire","new york","rhode island","vermont"]],
+  ["Wellpoint Federal (formerly NGS)", /wellpoint federal|national government services|\bngs\b/i, ["illinois","minnesota","wisconsin","connecticut","maine","massachusetts","new hampshire","new york","rhode island","vermont"]],
   // Virginia is Palmetto, except Arlington, Fairfax and Alexandria, which are Novitas.
   ["Novitas", /novitas/i, ["arkansas","colorado","louisiana","mississippi","new mexico","oklahoma","texas","delaware","district of columbia","maryland","new jersey","pennsylvania","virginia"]],
   ["Palmetto GBA", /palmetto/i, ["alabama","georgia","tennessee","north carolina","south carolina","virginia","west virginia"]],
