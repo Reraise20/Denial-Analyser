@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-// The picture behind the diagram, and optional footage that replaces it. Both are files in /public, e.g. "/rcm-lifecycle.mp4".
-const VIDEO = "", POSTER = "/rcm-backdrop.jpg";
+// The footage behind the diagram, and the still shown until it plays. Both are files in /public.
+// The still is the footage's first frame, so the switch doesn't show.
+const VIDEO = "/rcm-lifecycle.mp4", POSTER = "/rcm-backdrop.jpg";
 
 const STAGES = [
   ["01", 110, 150, "ELIGIBILITY"], ["02", 450, 150, "ENCOUNTER & DOCS"], ["03", 800, 150, "CPT / ICD-10 CODING"], ["04", 1130, 150, "837 CLAIM SCRUB"],
@@ -49,20 +50,26 @@ function Particles({ paused }) {
 // The revenue cycle behind the workspace. Decoration only, so screen readers skip it.
 export default function Backdrop({ paused }) {
   const [stage, setStage] = useState(6);
+  const [showVideo, setShowVideo] = useState(false);
   const svg = useRef(null), video = useRef(null);
+  // Phones keep the still to save data, and nothing downloads while motion is off.
+  useEffect(() => {
+    if (!paused && window.matchMedia("(min-width: 1024px)").matches) setShowVideo(true);
+  }, [paused]);
+  useEffect(() => { if (showVideo && !paused) video.current?.play().catch(() => {}); }, [showVideo, paused]);
   useEffect(() => {
     if (paused) { svg.current?.pauseAnimations(); video.current?.pause(); return; }
     svg.current?.unpauseAnimations();
-    video.current?.play().catch(() => {});
     const t = setInterval(() => setStage(s => (s % 7) + 1), 3200);
     return () => clearInterval(t);
   }, [paused]);
 
   return (
     <div aria-hidden="true" className={`pointer-events-none fixed inset-0 z-0 flex select-none flex-col overflow-hidden ${paused ? "motion-paused" : ""}`}>
-      {VIDEO
-        ? <video ref={video} loop muted playsInline poster={POSTER || undefined} src={VIDEO} className="cinema-video-layer absolute inset-0 h-full w-full object-cover opacity-90" />
-        : POSTER && <img src={POSTER} alt="" className="cinema-video-layer absolute inset-0 h-full w-full object-cover opacity-90" />}
+      <div className="cinema-video-layer absolute inset-0 opacity-90">
+        <img src={POSTER} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        {showVideo && <video ref={video} loop muted playsInline src={VIDEO} className="absolute inset-0 h-full w-full object-cover" />}
+      </div>
       <Particles paused={paused} />
       <div className="cinema-sweep-layer absolute -inset-1/4 bg-[radial-gradient(ellipse_at_center,rgba(137,206,255,0.18)_0%,rgba(52,211,153,0.08)_40%,transparent_72%)]" />
       <div className="absolute inset-0 bg-gradient-to-b from-surface/55 via-surface/15 to-surface/70" />
