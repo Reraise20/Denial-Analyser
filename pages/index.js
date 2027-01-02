@@ -445,6 +445,7 @@ export default function DenialAnalyzer() {
 
   const inputRef  = useRef(null);
   const resultRef = useRef(null);
+  const guides = useRef(new Map()).current; // the record lists on screen, for the voice assistant
   const tabRefs   = useRef({});
 
   useEffect(() => {
@@ -633,12 +634,18 @@ export default function DenialAnalyzer() {
     ...(["NOT_CONFIGURED", "LOOKUP_FAILED"].includes(coverage?.issue || ai?.bundlingCheck?.issue) ? ["The CMS lookup didn't run, so this answer comes from the AI only."] : []),
   ];
   const spokenAnswer = ai && {
+    stops,
+    appeal: {
+      caution: ai.bundlingHeadline === "RIGHT" ? "The denial looks right, so an appeal is unlikely to work." : ["NOTES", "SURGERY", "PAYER"].includes(ai.bundlingHeadline) ? `${verdictLabel}, before you appeal.`
+        : ai.bundlingHeadline === "WRONG" || isFalse ? "" : isTrue ? "The check says this is likely a true denial, so an appeal may not work." : "The check couldn't tell whether this denial is right.",
+      steps: cmsSteps.length ? text(cmsSteps) : text(ai.appealSteps),
+    },
     intro: [`${verdictLabel}.`, headline || rest, ...stops].filter(Boolean).join(" "),
     fromAi: !cmsSteps.length,
     // Built from the answer that's already on screen, so a summary can't add anything new.
     get short() {
       const [first] = text(this.steps);
-      return [["", [`${result.denialCode} on ${result.claim.deniedStr}: ${verdictLabel.toLowerCase()}.`, headline || text(rest)[0]].filter(Boolean).join(" ")], ...(first ? [[this.fromAi ? "Next, from the AI" : "Next", first]] : []), ...(stops.length ? [["Don't appeal yet if", stops[0]]] : [])];
+      return [["", [`${result.denialCode} on ${result.claim.deniedStr}: ${verdictLabel.toLowerCase()}.`, headline || text(rest)[0]].filter(Boolean).join(" ")], ...(first ? [[this.fromAi ? "Next, from the AI" : "Next", first]] : []), ...(stops.length ? [["Before you appeal", stops[0]]] : [])];
     },
     get detailed() {
       return [
@@ -648,13 +655,13 @@ export default function DenialAnalyzer() {
         ["Why, from the AI", text(isFalse ? ai.whyFalseDenial : ai.whyTrueDenial).slice(0, 3).join(" ")],
         [this.fromAi ? "What to do, from the AI" : "What to do", text(this.steps).slice(0, 5).map((s, i, all) => (all.length > 1 ? `${i + 1}. ${s}` : s)).join(" ")],
         ["Records", this.records],
-        ["Don't appeal yet if", stops.join(" ")],
+        ["Before you appeal", stops.join(" ")],
         ["Deadline, check with the payer", text(ai.timingAdvice).join(" ")],
       ].filter(([, body]) => body);
     },
     steps: (cmsSteps.length ? cmsSteps : [...(ai.correctiveActions || []), ...(isFalse ? ai.appealSteps || [] : [])]).filter(x => typeof x === "string" && x.trim()),
     records: bundled.length ? bundled.map(({ code, notes }) => `For ${code}, search for ${notes.search}. ${notes.open}`).join(" ")
-      : documents.length ? `You need: ${documents.join("; ")}.` : policyLists.length > 0 || payerPolicyBox ? "Load the record list from the policy, in the Record Guide on screen." : "No records are listed for this one.",
+      : documents.length ? `You need: ${documents.join("; ")}.` : policyLists.length > 0 || payerPolicyBox ? "The record list comes from the policy, in the Record Guide." : "No records are listed for this one.",
   };
   const canLoadPolicy = policyLists.length > 0 || payerPolicyBox;
   const counts = { guide: loaded.reduce((n, [, p]) => n + p.records, 0) + bundled.length, checklist: loaded.reduce((n, [, p]) => n + p.data.items.length, 0) };
@@ -685,7 +692,7 @@ export default function DenialAnalyzer() {
             <div className="flex flex-wrap items-center gap-gutter-md">
               <div className="flex h-9 w-9 items-center justify-center rounded border border-primary/50 bg-surface-container/80 text-primary"><Icon name="clinical_notes" size={20} /></div>
               <h1 className="font-headline text-headline-md text-cream">Medical Billing Denial Analyzer</h1>
-              <Voice claim={spokenClaim} group={denialGroup} known={code => !!DENIAL_CODES[code]} busy={loading} answer={spokenAnswer} error={error} onFill={fillByVoice} onAnalyze={runAnalysis} onReset={reset} onTab={setTab} />
+              <Voice claim={spokenClaim} group={denialGroup} known={code => !!DENIAL_CODES[code]} busy={loading} answer={spokenAnswer} error={error} onFill={fillByVoice} onAnalyze={runAnalysis} onReset={reset} onTab={setTab} guides={guides} />
             </div>
             <div className="flex flex-wrap items-center gap-gutter-sm">
               <span className="text-label-sm text-on-surface-variant">Sample scenarios:</span>
@@ -882,12 +889,12 @@ export default function DenialAnalyzer() {
               </div>
 
               <div role="tabpanel" id="panel-guide" aria-labelledby="tab-guide" tabIndex={0} hidden={tab !== "guide"} className="flex flex-col gap-gutter-lg rounded-md">
-                {policyLists.map(p => <DocChecklist key={p.key} articleId={p.id} cpts={p.cpts} icds={p.icds} coveredDx={p.covered} onPolicy={onPolicy(p.key)} onShowPolicy={() => setTab("checklist")} />)}
+                {policyLists.map(p => <DocChecklist key={p.key} articleId={p.id} cpts={p.cpts} icds={p.icds} coveredDx={p.covered} onPolicy={onPolicy(p.key)} onShowPolicy={() => setTab("checklist")} guides={guides} />)}
                 {payerPolicyBox && (
                   <PayerPolicyCheck key={`${result.payerName}|${coverage.cpt}|${coverage.icd10}`} payerName={result.payerName} initial={result.policyInput}
-                    cpts={coverage.cpt.split(", ")} icds={coverage.icd10 ? coverage.icd10.split(", ") : []} onPolicy={onPolicy("payer")} onShowPolicy={() => setTab("checklist")} />
+                    cpts={coverage.cpt.split(", ")} icds={coverage.icd10 ? coverage.icd10.split(", ") : []} onPolicy={onPolicy("payer")} onShowPolicy={() => setTab("checklist")} guides={guides} />
                 )}
-                {bundled.length > 0 && <BundlingRecords key={JSON.stringify(ai.bundlingCheck)} check={ai.bundlingCheck} />}
+                {bundled.length > 0 && <BundlingRecords guides={guides} key={JSON.stringify(ai.bundlingCheck)} check={ai.bundlingCheck} />}
                 {documents.length > 0 && <Card icon="folder_open" title="Documentation to gather" sub="Suggested by the AI, not taken from a policy"><Bullets items={documents} /></Card>}
                 {!canLoadPolicy && !bundled.length && !documents.length && <Card title="No record list for this denial"><p>See the next steps in the Verdict tab.</p></Card>}
               </div>

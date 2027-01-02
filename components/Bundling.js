@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Bullets, Callout, Card, Icon, Pill, Row, TEXT } from "./ui";
-import { RecordCard } from "./Records";
+import { RecordCard, useGuide } from "./Records";
 
 const list = a => a.join(" and ");
 const indicator = r => ({ 0: "0 (no modifier allowed)", 1: "1 (a modifier is allowed if the notes support it)" }[r.indicator]);
@@ -110,14 +110,19 @@ const notesFor = r => ["INCLUDED_CHECK_NOTES", "MODIFIER_ON_CLAIM"].includes(r.o
 } : null;
 export const bundlingRecords = check => (check?.results || []).map(r => ({ code: r.code, visit: r.visit, notes: notesFor(r) })).filter(x => x.notes);
 
-export function BundlingRecords({ check }) {
+export function BundlingRecords({ check, guides }) {
   const [have, setHave] = useState({});
-  const records = bundlingRecords(check);
+  const records = bundlingRecords(check), tick = (code, on) => setHave(h => ({ ...h, [code]: on }));
+  useGuide(guides, "bundling", {
+    status: "ready", warnings: [], also: [],
+    records: records.map(({ code, notes }) => ({ id: `bundling|${code}`, name: `Notes for the denied service, ${code}`, onlyIf: "", search: notes.search, open: notes.open, shows: notes.show, either: true, have: !!have[code], tick: on => tick(code, on) })),
+    next: { tone: "info", title: "You have the notes", text: [...new Set(check.results.filter(r => notesFor(r)).map(r => view(r).next))].join(" ") },
+  });
   return (
     <>
       <p className="self-end text-label-sm tabular-nums text-primary" aria-live="polite">{records.filter(x => have[x.code]).length} of {records.length} records gathered</p>
       {records.map(({ code, notes }) => (
-        <RecordCard key={code} name={`Notes for the denied service, ${code}`} badge="Required" checked={!!have[code]} onChange={on => setHave(h => ({ ...h, [code]: on }))} search={notes.search} open={notes.open} shows={notes.show} />
+        <RecordCard key={code} id={`bundling|${code}`} name={`Notes for the denied service, ${code}`} badge="Required" checked={!!have[code]} onChange={on => tick(code, on)} search={notes.search} open={notes.open} shows={notes.show} />
       ))}
     </>
   );

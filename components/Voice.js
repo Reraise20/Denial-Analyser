@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { bestReading, bestVoice, inPieces, readCommand, speakable, spell } from "../lib/voice";
+import { bestReading, bestVoice, inPieces, readCommand, readRecordReply, speakable, spell } from "../lib/voice";
 import { Icon } from "./ui";
 
 // A spoken conversation about one claim. The biller can say the whole claim in one sentence, and the tool asks only for what's missing.
@@ -29,7 +29,7 @@ const PROBLEMS = {
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const longDate = d => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
 
-export default function Voice({ claim, group, known, busy, answer, error, onFill, onAnalyze, onReset, onTab }) {
+export default function Voice({ claim, group, known, busy, answer, error, onFill, onAnalyze, onReset, onTab, guides }) {
   const [stage, setStage] = useState("off"); // off, speaking, listening, working, paused
   const [line, setLine] = useState("");
   const [hint, setHint] = useState("");
@@ -37,16 +37,18 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
   const [fresh, setFresh] = useState([]);    // details filled in by the last sentence
   const [summary, setSummary] = useState(null); // { kind, parts }, kept on screen while it is read
   const [copied, setCopied] = useState(false);
+  const [choices, setChoices] = useState([]); // buttons that answer the question being asked
   const [muted, setMuted] = useState(false);
   const run = useRef(0);          // a new number ends the conversation that was running
   const ear = useRef(null), finishEar = useRef(null), finishSpeech = useRef(null);
   const skipped = useRef(new Set()), step = useRef(0), phase = useRef("claim"); // phase: claim, checking, answer
+  const queued = useRef("");      // an answer given by a button
   const live = useRef({});
-  live.current = { claim, group, known, busy, answer, error, muted, onFill, onAnalyze, onReset, onTab };
+  live.current = { claim, group, known, busy, answer, error, muted, onFill, onAnalyze, onReset, onTab, guides };
   const active = stage !== "off" && stage !== "paused";
 
   function silence() {
-    run.current++;
+    run.current++; queued.current = ""; setChoices([]); showRecord(null);
     const r = ear.current; ear.current = null; finishEar.current = null; r?.abort();
     finishSpeech.current?.(); finishSpeech.current = null;
   }
@@ -61,19 +63,25 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
   // Typing in the form or leaving the tab closes the microphone.
   useEffect(() => {
     if (!active) return;
-    const typing = e => { if (e.target.matches?.("input, select, textarea")) pause("Paused while you type."); };
+    const typing = e => { if (e.target.matches?.("input:not([type=checkbox]), select, textarea")) pause("Paused while you type."); };
     const hide = () => { if (document.hidden) pause("Paused."); };
     document.addEventListener("focusin", typing); document.addEventListener("visibilitychange", hide);
     return () => { document.removeEventListener("focusin", typing); document.removeEventListener("visibilitychange", hide); };
   }, [active]);
+  // Room to scroll, so the panel never covers the last record.
+  useEffect(() => {
+    if (stage === "off") return;
+    document.body.style.paddingBottom = "50vh";
+    return () => { document.body.style.paddingBottom = ""; };
+  }, [stage === "off"]);
   // The Analyze button was used instead: stop asking about the claim.
   useEffect(() => { if (busy && stage !== "off" && phase.current !== "checking") close(); }, [busy]);
 
   function say(text, tip = "", spoken = speakable(text)) {
     setLine(text); setHint(tip);
     const synth = window.speechSynthesis;
-    if (live.current.muted || !synth || !spoken) return wait(150);
     setStage("speaking");
+    if (live.current.muted || !synth || !spoken) return wait(150);
     return new Promise(done => {
       const pieces = inPieces(spoken), voice = bestVoice(synth.getVoices());
       let timer, over = false;
@@ -98,10 +106,13 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
 
   // Listens once. Resolves with up to five guesses, best first, or with the problem.
   function listen() {
+    const button = () => { const said = queued.current; queued.current = ""; return said && { guesses: [said], problem: "" }; };
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition, early = button();
+    if (early || !Recognition) return Promise.resolve(early || { guesses: [], problem: "This browser can't listen. Try Chrome, Edge or Safari, or use the page." });
     return new Promise(done => {
-      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition, rec = new Recognition();
+      const rec = new Recognition();
       let guesses = [], problem = "", timer, over = false;
-      const finish = () => { if (over) return; over = true; clearTimeout(timer); if (ear.current === rec) { ear.current = null; finishEar.current = null; } done({ guesses, problem }); };
+      const finish = () => { if (over) return; over = true; clearTimeout(timer); if (ear.current === rec) { ear.current = null; finishEar.current = null; } done(button() || { guesses, problem }); };
       const stop = () => { clearTimeout(timer); try { rec.stop(); } catch {} timer = setTimeout(finish, 1200); };
       const arm = ms => { clearTimeout(timer); timer = setTimeout(stop, ms); };
       rec.lang = "en-US"; rec.interimResults = true; rec.maxAlternatives = 5;
@@ -179,7 +190,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
         if (live.current.claim.code && live.current.claim.denied) return check();
         lead = `I need the ${live.current.claim.code ? "denied CPT" : "denial code"} first.`; continue;
       }
-      if (["short", "detailed", "records", "checklist", "verdict"].includes(command?.type)) { lead = "I can do that once the claim is checked."; forced = q === "confirm" ? "" : q; continue; }
+      if (["short", "detailed", "records", "appeal", "checklist", "verdict"].includes(command?.type)) { lead = "I can do that once the claim is checked."; forced = q === "confirm" ? "" : q; continue; }
       if (command?.type === "repeat") { forced = q === "confirm" ? "" : q; continue; }
       if (command?.type === "skip" || (command?.type === "no" && ["billed", "rarc"].includes(q))) {
         if (q === "code" || q === "cpt") lead = `I can't check it without the ${q === "code" ? "denial code" : "denied CPT"}.`;
@@ -220,10 +231,11 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
     return talkAnswer(live.current.answer.intro);
   }
 
-  async function talkAnswer(opening = "", wanted = "") {
+  async function talkAnswer(opening = "", wanted = "", told = false) { // told: the steps were just covered, so they aren't offered again
     const id = run.current, on = () => run.current === id;
     phase.current = "answer";
-    let text = opening, told = false; // told: a summary was just given, so the steps aren't offered again
+    let text = opening;
+    setChoices([]); showRecord(null);
     // Shows the summary, then reads it. The muted voice only shows it.
     const summarize = async kind => {
       const parts = live.current.answer[kind];
@@ -237,7 +249,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
       if (!a) return talkClaim();
       const left = a.steps.length - step.current;
       const offer = told ? "Anything else?" : left > 0 ? (step.current ? "Next step?" : "Want to hear what to do?") : "Anything else?";
-      const tip = `Say ${left > 0 ? "“yes”, " : ""}“short summary”, “detailed summary”, “records”, “new claim” or “stop”.`;
+      const tip = `Say ${left > 0 ? "“yes”, " : ""}“appeal”, “records”, “short summary”, “detailed summary”, “new claim” or “stop”.`;
       if (!live.current.muted && text) { await say(text, ""); if (!on()) return; }
       await say(live.current.muted && text ? `${text} ${offer}` : offer, tip);
       if (!on()) return;
@@ -247,11 +259,12 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
       if (!guesses.length) { if (++quiet > 1) return pause("The microphone is off."); text = ""; continue; }
       quiet = 0; told = false;
       const got = bestReading(guesses, { known: live.current.known }), command = readCommand(guesses[0]), type = command?.type;
-      if (got.claim.code && got.claim.denied) { live.current.onReset(); skipped.current.clear(); await wait(80); if (!on()) return; fill(got.claim); await wait(80); return on() && talkClaim(); }
+      if (got.claim.code && got.claim.denied) return startOver(got.claim);
       if (type === "stop" || type === "no") return close();
-      if (type === "new") { live.current.onReset(); skipped.current.clear(); setFresh([]); await wait(80); return on() && talkClaim(); }
+      if (type === "new") return startOver();
       if (type === "short" || type === "detailed") { lost = 0; await summarize(type); if (!on()) return; continue; }
-      if (type === "records") { live.current.onTab("guide"); text = a.records; lost = 0; continue; }
+      if (type === "records") return talkRecords();
+      if (type === "appeal") return talkRecords(true);
       if (type === "checklist") { live.current.onTab("checklist"); text = "The policy checklist is on screen."; lost = 0; continue; }
       if (type === "verdict") { live.current.onTab("verdict"); text = a.intro; lost = 0; continue; }
       if (type === "repeat") { text = text || a.intro; continue; }
@@ -262,8 +275,127 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
         step.current++; continue;
       }
       if (++lost > 2) return pause("The microphone is off.");
-      text = "Sorry, I missed that.";
+      text = "Sorry, I didn't understand. You can say “appeal”, “records” or “short summary”.";
     }
+  }
+
+  // Marks a record on the page and brings it into view.
+  function showRecord(id) {
+    document.querySelectorAll("[data-record]").forEach(el => {
+      const here = el.dataset.record === id;
+      el.toggleAttribute("data-current", here);
+      if (here) el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+  }
+
+  // Goes through the record list one record at a time and ticks what the biller has.
+  // For an appeal, the policy's reasons not to appeal come first.
+  async function talkRecords(appeal = false) {
+    const id = run.current, on = () => run.current === id;
+    phase.current = "records"; setSummary(null);
+    live.current.onTab("guide");
+    const lists = () => [...live.current.guides.values()], a = live.current.answer, steps = a.appeal.steps;
+    let lead = appeal ? a.appeal.caution : "";
+    await wait(80);
+    if (!on()) return;
+
+    if (lists().some(g => g.status === "policy")) return pause("This payer uses its own policy. Paste its link or text in the box on screen.", "Then tap the microphone, and I'll make the record list.");
+    const waiting = lists().filter(g => g.status === "idle" || g.status === "failed");
+    if (waiting.length || lists().some(g => g.status === "loading")) {
+      waiting.forEach(g => g.load());
+      await say(`${lead} Making the record list from the policy. This can take a minute.`.trim()); lead = "";
+      if (on()) setStage("working");
+      for (let t = 1; on() && lists().some(g => ["idle", "loading"].includes(g.status)) && t < 600; t++) {
+        await wait(250);
+        if (t % 100 === 0 && on()) { await say("Still reading the policy."); if (on()) setStage("working"); }
+      }
+      if (!on()) return;
+    }
+    const ready = () => lists().filter(g => g.status === "ready"), all = () => ready().flatMap(g => g.records);
+    if (!all().length) {
+      if (lists().some(g => g.status !== "empty")) return pause("The record list didn't load.", "Tap the microphone to try again.");
+      return talkAnswer([lead, a.records, appeal && steps.length ? `${a.fromAi ? "Appeal steps, from the AI" : "Next"}: ${steps.join(" ")}` : ""].filter(Boolean).join(" "), "", true);
+    }
+
+    // Asks one question and returns the answer, or null when the conversation went somewhere else.
+    async function ask(question, tip, buttons, spoken) {
+      for (let quiet = 0, lost = 0, retry = ""; ;) {
+        setChoices(buttons);
+        await say(retry || question, tip, retry ? speakable(retry) : spoken || speakable(question));
+        if (!on()) return null;
+        const { guesses, problem } = await listen();
+        if (!on()) return null;
+        if (problem) { pause(problem, ""); return null; }
+        if (!guesses.length) { if (++quiet > 1) { pause("The microphone is off. Your ticks are still there."); return null; } retry = ""; continue; }
+        quiet = 0;
+        const got = bestReading(guesses, { known: live.current.known }), type = readCommand(guesses[0])?.type, reply = readRecordReply(guesses[0]);
+        setChoices([]);
+        if (got.claim.code && got.claim.denied) { await startOver(got.claim); return null; }
+        if (type === "new") { await startOver(); return null; }
+        if (type === "stop" && reply !== "yes") { close(); return null; }
+        if (type === "short" || type === "detailed") { talkAnswer("", type); return null; }
+        if (type === "verdict") { live.current.onTab("verdict"); talkAnswer(live.current.answer.intro); return null; }
+        if (type === "checklist") { live.current.onTab("checklist"); talkAnswer("The policy checklist is on screen.", "", true); return null; }
+        if (type === "repeat") { retry = ""; continue; }
+        if (reply) return reply;
+        if (++lost > 2) { pause("I can't make that out. You can tick the records on screen."); return null; }
+        retry = "Sorry, I didn't understand. Say “yes” or “no”.";
+      }
+    }
+
+    const stops = live.current.answer.stops;
+    if (appeal) for (const stop of stops) {
+      const reply = await ask(`${lead} One check first. ${stop} Does that apply?`.trim(), "Say “yes”, “no” or “not sure”.", [["Yes, it applies", "yes"], ["No", "no"], ["Not sure", "not sure"]]);
+      if (!reply) return;
+      if (reply === "yes") return talkAnswer("Then don't appeal yet. Ask a coder to review it first.", "", true);
+      lead = ["no", "skip"].includes(reply) ? "Good. Now the records." : "Check the chart for that before you appeal. Now the records.";
+    }
+    lead = [lead, ...ready().flatMap(g => g.warnings)].filter(Boolean).join(" ");
+
+    const seen = [];
+    for (let first = true; ;) {
+      const records = all(), at = records.findIndex(r => !r.have && !seen.includes(r.id)), r = records[at];
+      if (!r) break;
+      showRecord(r.id);
+      let more = "";
+      for (;;) {
+        const title = `${records.length > 1 ? `Record ${at + 1} of ${records.length}: ` : ""}${r.name}.`;
+        const question = more ? `${more} Do you have it?` : [lead, title, r.onlyIf && `Only if ${r.onlyIf}.`, "Do you have it?", first && "Say yes only if it shows what's listed on screen."].filter(Boolean).join(" ");
+        first = false;
+        const reply = await ask(question, "Say “yes”, “no”, “where is it”, “what must it show” or “go back”.", [["Have it", "yes"], [r.onlyIf ? "No, or doesn't apply" : "Not yet", "no"], ["Where to look", "where"]]);
+        if (!reply) return;
+        if (reply === "where") { more = `Search for ${r.search}. ${r.open}`; continue; }
+        if (reply === "shows") { more = `It must show ${r.either ? "one of these" : "this"}: ${r.shows.map(s => s.replace(/\.$/, "")).join("; ")}.`; continue; }
+        if (reply === "back") {
+          const last = all().find(x => x.id === seen.pop());
+          if (last) { last.tick(false); lead = "Going back."; } else lead = "This is the first one.";
+          break;
+        }
+        seen.push(r.id);
+        if (reply === "yes") { r.tick(true); lead = "Ticked."; } else lead = "Left unticked.";
+        break;
+      }
+      await wait(80); // lets the tick reach the page
+      if (!on()) return;
+    }
+
+    showRecord(null);
+    const records = all(), missing = records.filter(r => !r.have && !r.onlyIf), worst = ["bad", "warn", "info", "good"];
+    const next = ready().map(g => g.next).sort((x, y) => worst.indexOf(x.tone) - worst.indexOf(y.tone))[0];
+    talkAnswer([
+      lead, `You have ${records.filter(r => r.have).length} of ${records.length} records.`,
+      missing.length ? `Still to find: ${missing.map(r => r.name).join("; ")}. If you can't find one, ask the provider's office before you appeal.` : `${next.title}. ${next.text}`,
+      ...ready().flatMap(g => g.also), !appeal && stops.length ? `Before you appeal, check this. ${stops.join(" ")}` : "",
+    ].filter(Boolean).join(" "), "", true);
+  }
+
+  async function startOver(said) {
+    const id = run.current;
+    live.current.onReset(); skipped.current.clear(); setFresh([]);
+    await wait(80);
+    if (run.current !== id) return;
+    if (said) { fill(said); await wait(80); if (run.current !== id) return; }
+    return talkClaim();
   }
 
   // One button: start, answer early while it's talking, finish while it's listening, or carry on.
@@ -273,9 +405,12 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
     if (stage === "listening") { finishEar.current?.(); return; }
     if (stage === "working") return;
     if (stage === "off") skipped.current.clear();
-    if (answer && !busy) { silence(); if (stage === "off") step.current = 0; talkAnswer(stage === "off" ? answer.intro : ""); } else talkClaim();
+    if (answer && !busy) { silence(); if (stage === "off") step.current = 0; if (stage === "paused" && phase.current === "records") talkRecords(); else talkAnswer(stage === "off" ? answer.intro : ""); } else talkClaim();
   }
   function askSummary(kind) { silence(); setHeard(""); talkAnswer("", kind); }
+  function askRecords(appeal) { silence(); setHeard(""); talkRecords(appeal); }
+  // A button answers the question that's being asked or listened for.
+  function choose(said) { queued.current = said; setHeard(""); if (stage === "speaking") finishSpeech.current?.(); else ear.current?.abort(); }
   async function copySummary() {
     try { await navigator.clipboard.writeText(summary.parts.map(([name, body]) => (name ? `${name}: ${body}` : body)).join("\n")); setCopied(true); } catch {}
   }
@@ -286,7 +421,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
     if (next) finishSpeech.current?.();
   }
 
-  const label = { off: "Voice", speaking: "Tap to answer", listening: "Listening…", working: "Checking…", paused: "Carry on" }[stage];
+  const label = { off: "Voice", speaking: "Tap to answer", listening: "Listening…", working: "Working…", paused: "Carry on" }[stage];
   const button = big => (
     <button type="button" onClick={press} disabled={stage === "working"} aria-label={`${label}. Voice assistant`}
       className={`inline-flex shrink-0 items-center gap-gutter-sm rounded-full border bg-primary/10 px-gutter-md text-cream shadow-[0_0_24px_rgba(137,206,255,0.28)] transition-colors hover:border-primary hover:bg-primary/15 disabled:cursor-wait ${big ? "py-gutter-sm" : "py-gutter-xs"} ${stage === "listening" ? "voice-listening border-primary" : "border-primary/55"}`}>
@@ -325,14 +460,22 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
             </div>
           </div>
         )}
-        {answer && !busy && (
+        {choices.length > 0 && active && (
           <div className="flex flex-wrap gap-gutter-sm">
+            {choices.map(([name, said]) => <button key={name} type="button" onClick={() => choose(said)} className="btn-quiet">{name}</button>)}
+          </div>
+        )}
+        {answer && !busy && !choices.length && stage !== "working" && (
+          <div className="flex flex-wrap gap-gutter-sm">
+            {[["I want to appeal", true], ["Check my records", false]].map(([name, appeal]) => (
+              <button key={name} type="button" onClick={() => askRecords(appeal)} className="rounded-full border border-primary/55 bg-primary/10 px-gutter-md py-gutter-xs text-label-sm text-cream transition-colors hover:border-primary">{name}</button>
+            ))}
             {[["short", "Short summary"], ["detailed", "Detailed summary"]].map(([kind, name]) => (
               <button key={kind} type="button" onClick={() => askSummary(kind)} aria-pressed={summary?.kind === kind} className={`rounded-full border px-gutter-md py-gutter-xs text-label-sm transition-colors hover:border-primary ${summary?.kind === kind ? "border-primary bg-secondary-container/90 text-on-secondary-container" : "border-white/25 text-cream"}`}>{name}</button>
             ))}
           </div>
         )}
-        {!summary && <ul className="flex flex-wrap gap-gutter-xs">
+        {!summary && !choices.length && <ul className="flex flex-wrap gap-gutter-xs">
           {CHIPS.filter(([k]) => claim[k] || ALWAYS.includes(k)).map(([k, name]) => (
             <li key={k} className={`rounded-sm border px-gutter-sm py-gutter-xs text-label-sm transition-colors ${!claim[k] ? "border-dashed border-white/25 text-on-surface-variant" : fresh.includes(k) ? "border-success/60 bg-success/15 text-cream" : "border-white/20 bg-white/[0.04] text-cream"}`}>
               <span className="text-on-surface-variant">{name}</span>{claim[k] && <span className="ml-1.5 font-mono">{shown(k)}</span>}

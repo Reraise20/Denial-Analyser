@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Bullets, Callout, Card, Disclosure, ExternalLink, Icon, Pill, Row, TEXT } from "./ui";
 
+// Lets the voice assistant use a record list: load it, read it and tick it.
+export function useGuide(guides, id, value) {
+  useEffect(() => { if (guides && value) guides.set(id, value); });
+  useEffect(() => () => { guides?.delete(id); }, [guides, id]);
+}
+
 // One record the biller has to find in the chart.
-export function RecordCard({ name, badge, checked, onChange, search, onlyIf, open, words, shows }) {
+export function RecordCard({ id, name, badge, checked, onChange, search, onlyIf, open, words, shows }) {
   return (
-    <Card>
+    <div data-record={id} className="scroll-mt-4 rounded-md data-[current]:ring-2 data-[current]:ring-primary lg:scroll-mt-24"><Card>
       <div className="flex items-start justify-between gap-gutter-md">
         <label className="flex min-w-0 cursor-pointer items-start gap-gutter-md">
           <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 rounded-xs border-white/40 bg-white/[0.04] text-primary-container focus:ring-primary focus:ring-offset-0" />
@@ -26,7 +32,7 @@ export function RecordCard({ name, badge, checked, onChange, search, onlyIf, ope
           </div>
         )}
       </div>
-    </Card>
+    </Card></div>
   );
 }
 
@@ -38,10 +44,11 @@ function recordsNextStep(coveredDx, payer) {
   return { tone: "good", title: "Ready to send", text: `Check that ${coveredDx.join(" or ")} was linked to this line on the claim. If it was, appeal with these records, the denial (EOB) and a letter that quotes the policy wording. If it wasn't, ask for a corrected claim.` };
 }
 
-export function DocChecklist({ articleId, cpts, icds, coveredDx, onPolicy, onShowPolicy }) {
+export function DocChecklist({ articleId, cpts, icds, coveredDx, onPolicy, onShowPolicy, guides }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const id = `${articleId}|${cpts}`;
 
   async function load() {
     setBusy(true); setErr("");
@@ -54,17 +61,19 @@ export function DocChecklist({ articleId, cpts, icds, coveredDx, onPolicy, onSho
     setBusy(false);
   }
 
+  useGuide(guides, id, data ? null : { status: busy ? "loading" : err ? "failed" : "idle", load });
+
   if (!data) return (
     <Card title={`Which records do I need to send for CPT ${cpts.join(", ")}?`} sub={`Reads CMS policy ${articleId} and turns it into a short list of records to pull from the chart.`}>
       <button type="button" onClick={load} disabled={busy} className="btn-accent self-start"><Icon name="folder_open" />{busy ? "Reading the policy…" : "Make the record list"}</button>
       {err && <p role="alert" className="text-body-sm text-danger">{err}</p>}
     </Card>
   );
-  return <RecordGuide data={data} cpts={cpts} coveredDx={coveredDx} noLcd={!data.hasLcd && articleId.startsWith("A")} onPolicy={onPolicy} onShowPolicy={onShowPolicy} />;
+  return <RecordGuide id={id} guides={guides} data={data} cpts={cpts} coveredDx={coveredDx} noLcd={!data.hasLcd && articleId.startsWith("A")} onPolicy={onPolicy} onShowPolicy={onShowPolicy} />;
 }
 
 // The record list. The policy itself goes up to the page through onPolicy, which shows it in the Policy Checklist tab.
-function RecordGuide({ data, cpts, coveredDx = [], noLcd = false, payer = null, payerName = "", onPolicy, onShowPolicy, children }) {
+function RecordGuide({ id, guides, data, cpts, coveredDx = [], noLcd = false, payer = null, payerName = "", onPolicy, onShowPolicy, children }) {
   const [guide, setGuide] = useState(null);
   const [state, setState] = useState("loading");
   const [have, setHave] = useState({});
@@ -92,6 +101,13 @@ function RecordGuide({ data, cpts, coveredDx = [], noLcd = false, payer = null, 
   const left = needed.filter(x => !have[x.name]);
   const step = left.length === 0 ? recordsNextStep(coveredDx, payer) : null;
   const shows = x => [].concat(x.mustShow);
+  useGuide(guides, id, {
+    status: !data.items.length ? "empty" : state, load: () => loadGuide(),
+    records: [...needed, ...sometimes].map(x => ({ id: `${id}|${x.name}`, name: x.name, onlyIf: x.onlyIf, search: x.search, open: x.open, shows: shows(x), have: !!have[x.name], tick: on => setHave(h => ({ ...h, [x.name]: on })) })),
+    warnings: [data.appliesToCodes === false && "This policy looks like it's for a different service. Check you have the right one.", data.ended && `This policy ended on ${data.ended}. Use it only if the service was on or before that day.`].filter(Boolean),
+    also: [data.ageGroup && `Is the patient ${data.ageGroup}? This policy has a separate rule for that age, so ask a coder before you appeal.`, guide?.missed.length > 0 && "There's also a short “Also check” list on screen."].filter(Boolean),
+    next: recordsNextStep(coveredDx, payer),
+  });
   const ageLine = `Is the patient ${data.ageGroup}? This policy has a separate rule for that age. Ask a coder before you appeal.`;
   async function copy() {
     const line = x => `[${have[x.name] ? "x" : " "}] ${x.name}${x.onlyIf ? ` (only if ${x.onlyIf})` : ""}\n    Search for: ${x.search}\n    Then: ${x.open}${x.words?.length ? ` Words to look for: ${x.words.join(", ")}.` : ""}\n    Must show: ${shows(x).map(s => s.replace(/\.$/, "")).join("; ")}`;
@@ -122,7 +138,7 @@ function RecordGuide({ data, cpts, coveredDx = [], noLcd = false, payer = null, 
       </Card>
       {state === "ready" && <>
         {[...needed, ...sometimes].map(x => (
-          <RecordCard key={x.name} name={x.name} badge={x.onlyIf ? "Conditional" : "Required"} checked={!!have[x.name]} onChange={on => setHave(h => ({ ...h, [x.name]: on }))}
+          <RecordCard key={x.name} id={`${id}|${x.name}`} name={x.name} badge={x.onlyIf ? "Conditional" : "Required"} checked={!!have[x.name]} onChange={on => setHave(h => ({ ...h, [x.name]: on }))}
             search={x.search} onlyIf={x.onlyIf} open={x.open} words={x.words} shows={shows(x)} />
         ))}
         {guide.missed.length > 0 && <Card title="Also check"><Bullets items={guide.missed} /></Card>}
@@ -160,7 +176,7 @@ function CodeLine({ c, label }) {
 }
 
 // initial: the policy link or text from the claim form. When it is there, the checklist is built straight away.
-export function PayerPolicyCheck({ payerName, cpts, icds, initial = "", onPolicy, onShowPolicy }) {
+export function PayerPolicyCheck({ payerName, cpts, icds, initial = "", onPolicy, onShowPolicy, guides }) {
   const [input, setInput] = useState(initial);
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -180,6 +196,7 @@ export function PayerPolicyCheck({ payerName, cpts, icds, initial = "", onPolicy
     } catch (e) { setErr(e.message); }
     setBusy(false);
   }
+  useGuide(guides, "payer", data ? null : { status: busy ? "loading" : err && input.trim() ? "failed" : input.trim() ? "idle" : "policy", load });
   useEffect(() => {
     if (!initial.trim() || started.current) return;
     started.current = true;
@@ -191,7 +208,7 @@ export function PayerPolicyCheck({ payerName, cpts, icds, initial = "", onPolicy
     const payer = { negativeCode: negative?.code || null, dxMismatch: data.diagnosisFits === "no", dxMissing: data.hasIcdList && data.icdCheck.length > 0 && !data.icdCheck.some(c => c.listed) };
     return (
       <>
-        <RecordGuide data={data} cpts={cpts} payer={payer} payerName={payerName} onPolicy={onPolicy} onShowPolicy={onShowPolicy}>
+        <RecordGuide id="payer" guides={guides} data={data} cpts={cpts} payer={payer} payerName={payerName} onPolicy={onPolicy} onShowPolicy={onShowPolicy}>
           {!data.appliesToCodes && <Callout tone="bad" icon="error"><p>This policy looks like it's for a different service. Check you have the right one.</p></Callout>}
           {data.cptCheck.filter(c => !c.listed || c.under.some(u => u.negative)).map(c => <CodeLine key={c.code} c={c} label="CPT" />)}
           {data.icdCheck.filter(c => (data.hasIcdList && !c.listed) || c.under.some(u => u.negative)).map(c => <CodeLine key={c.code} c={c} label="ICD-10" />)}
