@@ -51,6 +51,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .voice-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .voice-actions button { min-height: 46px; padding: 0 18px; border: 2px solid #fff; border-radius: 10px; background: transparent; color: #fff; font-weight: 600; cursor: pointer; }
 .voice-actions .voice-go { border-color: #e8ff47; background: #e8ff47; color: #0b1033; }
+.voice.docked { position: fixed; z-index: 30; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(760px, calc(100vw - 24px)); max-height: 46vh; overflow-y: auto; background: #0b1033; box-shadow: 0 14px 40px #0b103399; }
+.voice.docked .voice-line { font-size: 18px; line-height: 1.45; font-weight: 600; text-wrap: wrap; }
+.page:has(.voice.docked) .work { padding-bottom: 46vh; }
 .claim .voice button:focus-visible { outline-color: #fff; }
 
 .claim :focus-visible, .work a:focus-visible, .work button:focus-visible, .work summary:focus-visible { outline: 3px solid #1a2fd6; outline-offset: 2px; }

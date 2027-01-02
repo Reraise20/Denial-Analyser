@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { saidYes, spell, spokenCommand, spokenCpts, spokenDate, spokenDenialCode, spokenDiagnosis, spokenPayer, spokenPlace, spokenRemark } from "../lib/voice";
+import { inPieces, saidYes, speakable, spell, spokenFollowUp, spokenCommand, spokenCpts, spokenDate, spokenDenialCode, spokenDiagnosis, spokenPayer, spokenPlace, spokenRemark } from "../lib/voice";
 
 // Asks for the claim one question at a time and fills in the same boxes the biller can type in.
 // It uses the browser's own speech tools, so there is nothing to install and no key to set up.
@@ -22,7 +22,7 @@ const PROBLEMS = {
   network: "The browser's speech service couldn't be reached. Try again, or type in the boxes.",
 };
 
-export default function VoiceGuide({ claim, extra, describe, toCode, places, busy, pauseRef, onAnswer, onStage, onActive, onFinish }) {
+export default function VoiceGuide({ claim, extra, describe, toCode, places, busy, answer, error, voiceRef, onAnswer, onStage, onActive, onFinish, onNew }) {
   const [supported, setSupported] = useState(false);
   const [stage, setStage] = useState("off"); // off, intro, on, paused
   const [line, setLine] = useState("");
@@ -33,8 +33,10 @@ export default function VoiceGuide({ claim, extra, describe, toCode, places, bus
   const ear = useRef(null);     // the recognition in progress
   const endSpeech = useRef(null);
   const memory = useRef({ skipped: new Set(), asked: [] });
+  const [telling, setTelling] = useState(false); // reading the fix, rather than asking about the claim
+  const at = useRef(0);         // the step of the fix to read next
   const live = useRef({});
-  live.current = { claim, extra, describe, toCode, places, muted, onAnswer, onStage, onFinish };
+  live.current = { claim, extra, describe, toCode, places, muted, busy, answer, error, onAnswer, onStage, onFinish, onNew };
 
   useEffect(() => { setSupported(!!(window.SpeechRecognition || window.webkitSpeechRecognition)); }, []);
 
@@ -49,8 +51,13 @@ export default function VoiceGuide({ claim, extra, describe, toCode, places, bus
   }
   // Typing in a box, or leaving the tab, pauses the conversation and closes the microphone.
   useEffect(() => {
-    pauseRef.current = (off = false) => { if (stage === "on" || off) halt(off ? "off" : "paused", off ? "" : "Paused. Carry on when you're ready."); };
-    const hide = () => { if (document.hidden && stage === "on") pauseRef.current(); };
+    voiceRef.current = {
+      pause: () => { if (stage === "on") halt("paused", "Paused. Carry on when you're ready."); },
+      close: () => halt("off", ""),
+      // The claim is being checked. If the biller has been talking, stay and read them the answer.
+      checking: () => { if (stage === "on" || stage === "paused") { at.current = 0; tell(true); } else halt("off", ""); },
+    };
+    const hide = () => { if (document.hidden) voiceRef.current.pause(); };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
   }, [stage]);
@@ -61,12 +68,23 @@ export default function VoiceGuide({ claim, extra, describe, toCode, places, bus
     const synth = window.speechSynthesis;
     if (live.current.muted || !synth) return wait(250);
     return new Promise(done => {
-      const voice = new SpeechSynthesisUtterance(spoken);
-      const timer = setTimeout(() => finish(), 2500 + spoken.length * 110); // some browsers never report the end
-      const finish = () => { clearTimeout(timer); endSpeech.current = null; synth.cancel(); setTimeout(done, 150); };
-      voice.lang = "en-US"; voice.onend = finish; voice.onerror = finish;
+      const pieces = inPieces(spoken);
+      let timer, over = false;
+      const finish = () => { if (over) return; over = true; clearTimeout(timer); endSpeech.current = null; synth.cancel(); setTimeout(done, 150); };
+      const next = () => {
+        clearTimeout(timer);
+        if (over) return;
+        const piece = pieces.shift();
+        if (!piece) return finish();
+        const voice = new SpeechSynthesisUtterance(piece);
+        let passed = false;
+        const pass = () => { if (!passed) { passed = true; next(); } };
+        voice.lang = "en-US"; voice.onend = pass; voice.onerror = pass;
+        timer = setTimeout(pass, 2500 + piece.length * 110); // some browsers never report the end
+        synth.speak(voice);
+      };
       endSpeech.current = finish;
-      synth.cancel(); synth.speak(voice);
+      synth.cancel(); next();
     });
   }
 
@@ -116,7 +134,7 @@ export default function VoiceGuide({ claim, extra, describe, toCode, places, bus
 
   async function talk() {
     const id = ++run.current, on = () => run.current === id;
-    setStage("on"); setHeard(""); onActive(true);
+    setStage("on"); setTelling(false); setHeard(""); onActive(true);
     let lead = [""], forced = "", retry = false, silent = 0, misses = 0;
     const count = () => ["code", "cpt", "payer", "dx"].filter(k => live.current.claim[k]).length;
     while (on()) {
@@ -149,7 +167,7 @@ export default function VoiceGuide({ claim, extra, describe, toCode, places, bus
       if (command?.type === "skip" && step !== "confirm") { memory.current.skipped.add(step); misses = 0; continue; }
       if (command?.type === "change") { memory.current.skipped.delete(command.field); forced = command.field; continue; }
       if (step === "confirm") {
-        if (guesses.some(saidYes) && !command) { halt("off", ""); live.current.onFinish(); return; }
+        if (guesses.some(saidYes) && !command) return live.current.onFinish();
         lead = [command ? "Which one should I change? Say change the CPT, or change the payer." : "Say yes to check it, or say what to change."]; lead[1] = lead[0];
         await say(lead[0]); if (!on()) return;
         const reply = await listen(); if (!on()) return;
@@ -157,7 +175,7 @@ export default function VoiceGuide({ claim, extra, describe, toCode, places, bus
         const said = reply.guesses[0] || "", picked = spokenCommand(said) || spokenCommand(`change ${said}`);
         if (picked?.type === "stop") return halt("paused", "Stopped. Your answers are in the boxes.");
         if (picked?.type === "change") { memory.current.skipped.delete(picked.field); forced = picked.field; }
-        else if (!command && reply.guesses.some(saidYes)) { halt("off", ""); live.current.onFinish(); return; }
+        else if (!command && reply.guesses.some(saidYes)) return live.current.onFinish();
         else if (!said && ++silent > 1) return halt("paused", "I can't hear anything, so the microphone is off.");
         lead = [""]; continue;
       }
@@ -175,6 +193,50 @@ export default function VoiceGuide({ claim, extra, describe, toCode, places, bus
       memory.current.asked.push(step === "state" ? "payer" : step);
       lead = echo(step, state || value);
       await wait(60); // let the boxes update before choosing the next question
+    }
+  }
+
+  // Waits for the check to finish, then reads the verdict and the steps one at a time.
+  async function tell(fresh = false) {
+    run.current++; ear.current?.abort(); ear.current = null; endSpeech.current?.();
+    const id = run.current, on = () => run.current === id;
+    setStage("on"); setTelling(true); setListening(false); setHeard(""); onActive(true);
+    if (fresh || live.current.busy) await say("Checking it now. This can take a minute.");
+    for (let t = 0; on() && live.current.busy; t++) { await wait(250); if (t % 100 === 99 && on()) await say("Still checking."); }
+    if (!on()) return;
+    const { answer, error } = live.current;
+    if (!answer) return say(`The check didn't work. ${error || "Please try again."}`).then(() => { if (on()) halt("paused", `The check didn't work. ${error || "Please try again."}`); });
+    const { intro, steps, note, records } = answer;
+    const read = async text => { await say(text, speakable(text)); return on(); };
+    const first = at.current === 0;
+    if (first && !(await read(intro))) return;
+    let what = "step";
+    for (;;) {
+      const i = Math.min(at.current, steps.length), last = i >= steps.length - 1;
+      const text = what === "records" ? records
+        : i >= steps.length ? (steps.length ? "That was the last step." : "There are no steps for this one. The details are on screen.")
+        : `${i === 0 && note ? `${note} ` : ""}${steps.length > 1 ? `Step ${i + 1} of ${steps.length}: ` : "What to do: "}${steps[i]}`;
+      if (!(await read(text))) return;
+      if (what === "step" && i < steps.length) at.current = i + 1;
+      const more = what === "records" ? at.current < steps.length : !last;
+      const offer = more ? "Say next, repeat, records or stop." : "Say repeat, records, new claim or stop.";
+      if (!live.current.muted) await say(`${text} ${offer}`, offer); else setLine(`${text} ${offer}`);
+      if (!on()) return;
+      let said = "", tries = 0;
+      while (!said) {
+        setHeard("");
+        const { guesses, problem } = await listen();
+        if (!on()) return;
+        if (problem) return halt("paused", problem);
+        if (!guesses.length || ++tries > 2) return halt("paused", `${text} The microphone is off. Carry on when you're ready.`);
+        said = guesses.map(spokenFollowUp).find(Boolean) || "";
+        if (!said) { await say(offer); if (!on()) return; }
+      }
+      if (said === "stop") return halt("off", "");
+      if (said === "new") { live.current.onNew(); await wait(80); return start(); }
+      if (said === "repeat") { if (what === "step") at.current = i; continue; }
+      if (said === "back") { at.current = Math.max(0, i - 1); what = "step"; continue; }
+      what = said === "records" ? "records" : "step";
     }
   }
 
@@ -196,13 +258,14 @@ export default function VoiceGuide({ claim, extra, describe, toCode, places, bus
     </div>
   );
   return (
-    <div className="voice">
+    <div className={`voice${telling ? " docked" : ""}`}>
       <p className="voice-line" role={muted || stage === "paused" ? "status" : undefined}>{line}</p>
       {stage === "on" && <p className="voice-heard"><i className={listening ? "on" : ""} aria-hidden="true" />{heard ? `“${heard}”` : listening ? "Listening..." : "One moment..."}</p>}
-      {stage === "on" && <p>You can say skip, go back, repeat or stop.</p>}
+      {stage === "on" && !telling && <p>You can say skip, go back, repeat or stop.</p>}
       <div className="voice-actions">
-        {stage === "paused" && <button type="button" className="voice-go" onClick={talk}>Carry on</button>}
-        {stage === "on" && <button type="button" onClick={() => { if (!muted) endSpeech.current?.(); setMuted(!muted); }}>{muted ? "Read questions aloud" : "Mute questions"}</button>}
+        {stage === "paused" && <button type="button" className="voice-go" onClick={() => (telling ? tell() : talk())}>Carry on</button>}
+        {stage === "on" && telling && answer && at.current < answer.steps.length && <button type="button" className="voice-go" onClick={() => tell()}>Next step</button>}
+        {stage === "on" && <button type="button" onClick={() => { if (!muted) endSpeech.current?.(); setMuted(!muted); }}>{muted ? "Turn voice on" : "Mute voice"}</button>}
         <button type="button" onClick={() => halt("off", "")}>{stage === "on" ? "Stop" : "Close"}</button>
       </div>
     </div>

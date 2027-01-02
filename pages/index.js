@@ -556,6 +556,29 @@ function bundlingConfirm(payerName) {
   return { who: payerName, text: ask };
 }
 
+// What one bundling result means and what to do next. Shown on the card and read out by voice.
+function bundlingView(r) {
+  const list = a => a.join(" and ");
+  const codes = [...new Set([r.code, ...r.with])].join(" and ");
+  const notes = {
+    search: `${codes}, on the date of the denied service`,
+    open: "Open every note for that date. Read the procedure or operative report, or the Assessment/Plan part of a visit note.",
+    show: r.visit
+      ? ["The visit dealt with more than the usual check before the procedure, such as a separate problem", "What was found and decided for that problem"]
+      : ["A different body part, side or lesion", "Or a different time on the same day", "Or a different provider, if that provider bills separately"],
+  };
+  if (r.outcome === "INCLUDED_NO_MODIFIER") return { color:"#b3261e", head:`${r.code} is included in ${list(r.with)}. No modifier can separate them.`,
+    next:"The denial is most likely right, so an appeal is unlikely to work. Check that both codes were billed correctly. If they were, follow your write-off process. Don't bill the patient for it unless your supervisor confirms it's allowed." };
+  if (r.outcome === "INCLUDED_CHECK_NOTES") return { color:"#8a4b00", head:`${r.code} is included in ${list(r.with)}, unless the notes show it was separate.`, notes,
+    next:"If the notes clearly show it, ask a coder which modifier fits and send a corrected claim. If they don't, the denial is right. Never add a modifier only to get paid." };
+  if (r.outcome === "MODIFIER_ON_CLAIM") return { color:"#0b6b3a", head:`${r.code} is normally included in ${list(r.with)}, but modifier ${r.modifiers.join(", ")} was entered.`, notes,
+    next:"Check that the modifier was on the claim that was sent. If it was and the notes support it, appeal with those notes. If it wasn't on the claim, ask a coder about a corrected claim." };
+  if (r.outcome === "OTHER_CODE_INCLUDED") return { color:"#0b6b3a", head:`${list(r.with)} is included in ${r.code}, not the other way around.`,
+    next:"The payer may have denied the wrong code. Check which code was paid on the EOB, then ask the payer to reprocess the claim. Only one of the two is normally paid." };
+  return { color:"#8a4b00", head:`CMS has no bundling edit between ${r.code} and the other codes you entered.`,
+    next:"Check for an earlier surgery below. If that isn't the reason, ask the payer which code or service it was included in." };
+}
+
 // CMS bundling result: is the denied code included in another one, and what should the biller do next?
 function BundlingCard({ check, payerName, followUp, onSurgery }) {
   const [copied, setCopied] = useState("");
@@ -576,28 +599,7 @@ function BundlingCard({ check, payerName, followUp, onSurgery }) {
 
   const confirm = bundlingConfirm(payerName);
   const indicator = r => ({ 0: "0 (no modifier allowed)", 1: "1 (a modifier is allowed if the notes support it)" }[r.indicator]);
-  const list = a => a.join(" and ");
-  const view = r => {
-    const codes = [...new Set([r.code, ...r.with])].join(" and ");
-    const notes = {
-      search: `${codes}, on the date of the denied service`,
-      open: "Open every note for that date. Read the procedure or operative report, or the Assessment/Plan part of a visit note.",
-      show: r.visit
-        ? ["The visit dealt with more than the usual check before the procedure, such as a separate problem", "What was found and decided for that problem"]
-        : ["A different body part, side or lesion", "Or a different time on the same day", "Or a different provider, if that provider bills separately"],
-    };
-    if (r.outcome === "INCLUDED_NO_MODIFIER") return { color:"#b3261e", head:`${r.code} is included in ${list(r.with)}. No modifier can separate them.`,
-      next:"The denial is most likely right, so an appeal is unlikely to work. Check that both codes were billed correctly. If they were, follow your write-off process. Don't bill the patient for it unless your supervisor confirms it's allowed." };
-    if (r.outcome === "INCLUDED_CHECK_NOTES") return { color:"#8a4b00", head:`${r.code} is included in ${list(r.with)}, unless the notes show it was separate.`, notes,
-      next:"If the notes clearly show it, ask a coder which modifier fits and send a corrected claim. If they don't, the denial is right. Never add a modifier only to get paid." };
-    if (r.outcome === "MODIFIER_ON_CLAIM") return { color:"#0b6b3a", head:`${r.code} is normally included in ${list(r.with)}, but modifier ${r.modifiers.join(", ")} was entered.`, notes,
-      next:"Check that the modifier was on the claim that was sent. If it was and the notes support it, appeal with those notes. If it wasn't on the claim, ask a coder about a corrected claim." };
-    if (r.outcome === "OTHER_CODE_INCLUDED") return { color:"#0b6b3a", head:`${list(r.with)} is included in ${r.code}, not the other way around.`,
-      next:"The payer may have denied the wrong code. Check which code was paid on the EOB, then ask the payer to reprocess the claim. Only one of the two is normally paid." };
-    return { color:"#8a4b00", head:`CMS has no bundling edit between ${r.code} and the other codes you entered.`,
-      next:"Check for an earlier surgery below. If that isn't the reason, ask the payer which code or service it was included in." };
-  };
-  const views = check.results.map(r => ({ r, v: view(r) }));
+  const views = check.results.map(r => ({ r, v: bundlingView(r) }));
   const source = `CMS NCCI practitioner edits ${check.version}, checked for ${check.dateGiven ? check.date : `today (${check.date})`}`;
   async function copy() {
     const text = views.map(({ r, v }) => [`Bundling check: CPT ${r.code}`, v.head, r.reason ? `CMS reason: ${r.reason}` : "", indicator(r) ? `CMS modifier indicator: ${indicator(r)}` : "",
@@ -881,7 +883,7 @@ export default function DenialAnalyzer() {
   const [loadingStage, setLoadingStage]   = useState(0);
 
   const [talking, setTalking]             = useState(false);
-  const pauseVoice = useRef(null);
+  const voice = useRef(null);
   const codeRef   = useRef(null);
   const cptRef    = useRef(null);
   const resultRef = useRef(null);
@@ -946,13 +948,14 @@ export default function DenialAnalyzer() {
   }
 
   async function runAnalysis() {
-    pauseVoice.current?.(true);
+    voice.current?.pause();
     setError("");
     if (!denialCode) { setError("Enter the denial code from the remittance, like CO-50."); codeRef.current?.focus(); return; }
     const problem = parseLines(deniedText).error || (deniedLines.length ? "" : "Enter the CPT that was denied.");
     if (problem) { setCptError(problem); cptRef.current?.focus(); return; }
     const billedProblem = parseLines(billedText).error;
     if (billedProblem) { setError(`Other CPTs on the claim: ${billedProblem}`); return; }
+    voice.current?.checking();
     setJump({ stage: 7 });
     setLoading(true);
     setResult(null);
@@ -1013,7 +1016,7 @@ export default function DenialAnalyzer() {
   }
 
   function reset() {
-    pauseVoice.current?.(true);
+    voice.current?.close();
     setDenialCode(""); setDenialSearch(""); setDeniedText(""); setBilledText(""); setPasted(""); setPasteNote(""); setCptError("");
     setResult(null); setError(""); setAdditionalContext("");
     setRarcCode(""); setIcd10Codes(""); setPayerName(""); setPlaceOfService(""); setDateOfService("");
@@ -1059,6 +1062,26 @@ export default function DenialAnalyzer() {
   const vc = plain ? plain.color : ai?.verdict === "FALSE" ? "#0b6b3a" : ai?.verdict === "LIKELY_FALSE" ? "#0b6b3a" : ai?.verdict === "TRUE" ? "#b3261e" : ai?.verdict === "LIKELY_TRUE" ? "#8a4b00" : "#4a5072";
   const vl = plain ? plain.label : ai?.verdict === "TRUE" ? "True denial" : ai?.verdict === "FALSE" ? "False denial" : ai?.verdict === "LIKELY_TRUE" ? "Likely true denial" : ai?.verdict === "LIKELY_FALSE" ? "Likely false denial" : "Cannot determine";
   const vi = plain ? plain.icon : isFalse ? "✅" : isTrue ? "❌" : isUncertain ? "❓" : "⚠️";
+
+  // The same answer for voice: the verdict, what the CMS data found, then the steps.
+  const covered = ai?.coverageCheck?.matches || [];
+  const bundled = bundlingLeads ? (ai.bundlingCheck?.results || []).map(bundlingView) : [];
+  const spokenAnswer = ai && {
+    intro: [
+      plain ? `${plain.label}.` : { TRUE: "This is a true denial.", LIKELY_TRUE: "This is likely a true denial.", FALSE: "This is a false denial.", LIKELY_FALSE: "This is likely a false denial." }[ai.verdict] || "I can't tell yet if this denial is right.",
+      ...(bundled.length ? bundled.map(v => v.head) : [ai.verdictSummary]),
+      ...(payerPolicyBox ? ["To check this payer's own policy, paste its link on screen."] : [...new Set(covered.map(m => m.cpt))].map(cpt => {
+        const good = [...new Set(covered.filter(m => m.cpt === cpt && m.icd_status === "COVERED" && m.match_quality === "GROUP").map(m => m.icd10))];
+        return good.length ? `The CMS data supports ${good.join(" and ")} for CPT ${cpt}. Confirm it was linked to this line on the claim.` : `The CMS data doesn't confirm the diagnosis for CPT ${cpt}.`;
+      })),
+      ...(screening ? ["This looks like a screening, so read the screening card on screen too."] : []),
+    ].filter(Boolean).join(" "),
+    note: bundled.length ? "" : "These steps come from the AI, so check them before you act.",
+    steps: (bundled.length ? bundled.flatMap(v => [...(v.notes ? [`Search for ${v.notes.search}. ${v.notes.open}`, `Check that the notes show this. ${v.notes.show.join(". ")}.`] : []), v.next]) : [...(ai.correctiveActions || []), ...(isFalse ? ai.appealSteps || [] : [])]).map(String),
+    records: bundled.length ? bundled.filter(v => v.notes).map(v => `Search for ${v.notes.search}. ${v.notes.open}`).join(" ") || "No records are needed for this one."
+      : cmsLeads ? "Tap Which records do I need to send, on screen, to get the list from the policy."
+      : ai.documentationNeeded?.length ? `You need: ${ai.documentationNeeded.join("; ")}.` : "No records are listed for this one.",
+  };
 
   // Boxes that matter most for this denial sit in the main form. The rest stay under "Add more details".
   const group = Object.keys(CARC_GROUPS).find(g => CARC_GROUPS[g].includes(carcNumber(denialCode)));
@@ -1120,7 +1143,7 @@ export default function DenialAnalyzer() {
         <main className="work">
           <h1>Let&apos;s get this claim moving again.</h1>
 
-          <form className="card claim" noValidate onSubmit={e => { e.preventDefault(); if (!loading) runAnalysis(); }} onFocus={e => { const box = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName); setTyping(box); if (box) pauseVoice.current?.(); }} onBlur={() => setTyping(false)}>
+          <form className="card claim" noValidate onSubmit={e => { e.preventDefault(); if (!loading) runAnalysis(); }} onFocus={e => { const box = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName); setTyping(box); if (box) voice.current?.pause(); }} onBlur={() => setTyping(false)}>
             <label className="field wide">Paste the remittance lines, or fill in the boxes below
               <textarea className="paste" value={pasted} onChange={e => handlePaste(e.target.value)} rows={3} spellCheck={false} placeholder={"SVC*HC:95810*895*0~\nCAS*CO*50*895~"} />
               <small>{pasteNote && <strong role="status">{pasteNote} </strong>}The pasted text stays on this page. Only the details in the boxes are sent.</small>
@@ -1128,8 +1151,8 @@ export default function DenialAnalyzer() {
 
             <div className="wide">
               <VoiceGuide claim={{ code: denialCode, cpt: deniedText, payer: payerName, dx: icd10Codes || deniedLines.map(l => l.dx).filter(Boolean).join(", "), billed: billedText, date: dateOfService, pos: placeOfService, rarc: rarcCode }}
-                extra={front} describe={code => DENIAL_CODES[code]?.label} toCode={toDenialCode} places={PLACE_OF_SERVICE} busy={loading} pauseRef={pauseVoice}
-                onAnswer={fillByVoice} onStage={stage => setJump({ stage })} onActive={setTalking} onFinish={runAnalysis} />
+                extra={front} describe={code => DENIAL_CODES[code]?.label} toCode={toDenialCode} places={PLACE_OF_SERVICE} busy={loading} answer={spokenAnswer} error={error} voiceRef={voice}
+                onAnswer={fillByVoice} onStage={stage => setJump({ stage })} onActive={setTalking} onFinish={runAnalysis} onNew={reset} />
             </div>
 
             <div className="field code" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setShowDropdown(false); }}>
