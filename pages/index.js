@@ -1,5 +1,10 @@
 import { useState, useRef, useEffect } from "react";
+import { Archivo } from "next/font/google";
 import Head from "next/head";
+import Lifecycle from "../components/Lifecycle";
+import { lineText, parseLines, readRemittance } from "../lib/remittance";
+
+const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], display: "swap" });
 
 const DENIAL_CODES = {
   // CARC meanings checked against https://x12.org/codes/claim-adjustment-reason-codes (Dec 2026).
@@ -332,16 +337,7 @@ const PLACE_OF_SERVICE = {
   "99": "99 — Other",
 };
 
-const DARK = "#09111f", CARD = "#0f1929", CARD2 = "#131f33", BORDER = "#1a2d47", ACCENT = "#38bdf8";
-
-function Tag({ label, color, onRemove }) {
-  return (
-    <span style={{ display:"inline-flex", alignItems:"center", gap:6, padding:"5px 11px", borderRadius:7, background:`${color}18`, border:`1.5px solid ${color}55`, color, fontSize:12, fontWeight:700, fontFamily:"monospace", margin:"3px" }}>
-      {label}
-      {onRemove && <span onClick={onRemove} style={{ cursor:"pointer", opacity:0.7, fontSize:14 }}>×</span>}
-    </span>
-  );
-}
+const CARD = "#ffffff", BORDER = "#c4cae6", ACCENT = "#1a2fd6";
 
 function Section({ icon, title, items, color, note }) {
   if (!items?.length) return null;
@@ -349,7 +345,7 @@ function Section({ icon, title, items, color, note }) {
     <div style={{ background:`${color}0d`, border:`1.5px solid ${color}30`, borderRadius:12, padding:"14px 16px", marginBottom:11 }}>
       <div style={{ display:"flex", alignItems:"center", gap:7, marginBottom:10 }}>
         <span>{icon}</span>
-        <span style={{ fontSize:11, fontWeight:700, color, textTransform:"uppercase", letterSpacing:"0.08em" }}>{title}</span>
+        <span style={{ fontSize:14, fontWeight:700, color }}>{title}</span>
       </div>
       {items.map((item, i) => {
         const mentionsNcci = /ncci/i.test(item);
@@ -380,20 +376,20 @@ function Section({ icon, title, items, color, note }) {
         return (
           <div key={i} style={{ marginBottom:8 }}>
             <div style={{ display:"flex", gap:8, alignItems:"flex-start" }}>
-              <span style={{ color, fontWeight:800, fontSize:13, flexShrink:0 }}>›</span>
-              <span style={{ fontSize:13, color:"#c8d8ea", lineHeight:1.65 }}>{item}</span>
+              <span style={{ color, fontWeight:800, fontSize:15, flexShrink:0 }}>›</span>
+              <span style={{ fontSize:15, color:"#0b1033", lineHeight:1.65 }}>{item}</span>
             </div>
             {(mentionsNcci || mentionsLcd) && (
               <div style={{ display:"flex", flexWrap:"wrap", gap:6, marginTop:5, marginLeft:21 }}>
                 {mentionsNcci && (
                   <a href={ncciHref} target="_blank" rel="noopener noreferrer"
-                    style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"3px 10px", borderRadius:5, background:"rgba(249,115,22,0.1)", border:"1px solid rgba(249,115,22,0.3)", textDecoration:"none", fontSize:11, fontWeight:700, color:"#f97316" }}>
+                    style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"3px 10px", borderRadius:5, background:"rgba(249,115,22,0.1)", border:"1px solid rgba(249,115,22,0.3)", textDecoration:"none", fontSize:14, fontWeight:700, color:"#a33c00" }}>
                     {ncciLabel}
                   </a>
                 )}
                 {mentionsLcd && (
                   <a href={lcdHref} target="_blank" rel="noopener noreferrer"
-                    style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"3px 10px", borderRadius:5, background:"rgba(220,38,38,0.1)", border:"1px solid rgba(220,38,38,0.3)", textDecoration:"none", fontSize:11, fontWeight:700, color:"#f87171" }}>
+                    style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"3px 10px", borderRadius:5, background:"rgba(220,38,38,0.1)", border:"1px solid rgba(220,38,38,0.3)", textDecoration:"none", fontSize:14, fontWeight:700, color:"#b3261e" }}>
                     {lcdLabel}
                   </a>
                 )}
@@ -402,7 +398,7 @@ function Section({ icon, title, items, color, note }) {
           </div>
         );
       })}
-      {note && <p style={{ margin:"8px 0 0", fontSize:11, color:"#475569", fontStyle:"italic", borderTop:`1px solid ${color}25`, paddingTop:7 }}>{note}</p>}
+      {note && <p style={{ margin:"8px 0 0", fontSize:14, color:"#4a5072", fontStyle:"italic", borderTop:`1px solid ${color}25`, paddingTop:7 }}>{note}</p>}
     </div>
   );
 }
@@ -410,36 +406,36 @@ function Section({ icon, title, items, color, note }) {
 // ── Records to send ──
 // Ticks live only in this page: nothing about the patient is typed, saved or sent.
 function recordsNextStep(coveredDx, payer) {
-  if (payer?.negativeCode) return { color:"#f87171", title:"Ask a coder before you appeal", text:`The policy lists ${payer.negativeCode} under a not-covered or experimental heading.` };
-  if (payer?.dxMismatch || payer?.dxMissing || (!payer && !coveredDx.length)) return { color:"#f59e0b", title:"You have the records. Ask a coder to check the diagnosis next", text:"The diagnosis on this claim isn't confirmed for this service. It should only change if the chart supports it." };
-  if (payer) return { color:"#34d399", title:"Ready to appeal", text:"Check that this policy applied on the date of service. Then send these records with the denial (EOB) and an appeal letter that quotes the policy wording." };
-  return { color:"#34d399", title:"Ready to send", text:`Check that ${coveredDx.join(" or ")} was linked to this line on the claim. If it was, appeal with these records, the denial (EOB) and a letter that quotes the policy wording. If it wasn't, ask for a corrected claim.` };
+  if (payer?.negativeCode) return { color:"#b3261e", title:"Ask a coder before you appeal", text:`The policy lists ${payer.negativeCode} under a not-covered or experimental heading.` };
+  if (payer?.dxMismatch || payer?.dxMissing || (!payer && !coveredDx.length)) return { color:"#8a4b00", title:"You have the records. Ask a coder to check the diagnosis next", text:"The diagnosis on this claim isn't confirmed for this service. It should only change if the chart supports it." };
+  if (payer) return { color:"#0b6b3a", title:"Ready to appeal", text:"Check that this policy applied on the date of service. Then send these records with the denial (EOB) and an appeal letter that quotes the policy wording." };
+  return { color:"#0b6b3a", title:"Ready to send", text:`Check that ${coveredDx.join(" or ")} was linked to this line on the claim. If it was, appeal with these records, the denial (EOB) and a letter that quotes the policy wording. If it wasn't, ask for a corrected claim.` };
 }
 
 // Medicare screening services follow national rules, not only the local LCD. Any specialty gets the
 // general card; colonoscopy has its own because its billing rules are built in.
 function ScreeningCard({ screening }) {
   const { dx, highRisk, lines } = screening;
-  const body = { margin:"0 0 8px", fontSize:13, color:"#c8d8ea", lineHeight:1.6 };
+  const body = { margin:"0 0 8px", fontSize:15, color:"#0b1033", lineHeight:1.6 };
   if (screening.service === "GENERAL") return (
     <div style={{ background:"rgba(245,158,11,0.06)", border:"1.5px solid rgba(245,158,11,0.4)", borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-      <div style={{ fontSize:14, fontWeight:700, color:"#f59e0b", marginBottom:6 }}>Screening diagnosis on this claim</div>
+      <div style={{ fontSize:15, fontWeight:700, color:"#8a4b00", marginBottom:6 }}>Screening diagnosis on this claim</div>
       <p style={body}>{dx.join(", ")} {dx.length > 1 ? "are screening diagnoses" : "is a screening diagnosis"}, and no covered diagnosis was found for {lines.map(l => l.cpt).join(", ")}. Medicare covers screenings under national rules, so the local policy may not settle this denial.</p>
-      <ul style={{ margin:0, paddingLeft:18, fontSize:13, color:"#c8d8ea", lineHeight:1.7 }}>
+      <ul style={{ margin:0, paddingLeft:18, fontSize:15, color:"#0b1033", lineHeight:1.7 }}>
         <li>Is this service a Medicare-covered screening, and does the patient meet its age or risk rules?</li>
         <li>Has enough time passed since the last one?</li>
         <li>Was the screening code billed, not the diagnostic code? Many screenings have their own code.</li>
         <li>If symptoms or a known condition prompted it, it's diagnostic: the documented reason should be coded instead.</li>
       </ul>
-      <p style={{ margin:"9px 0 0", fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>Code only what the chart supports. Check the national coverage determination (NCD) and Medicare's preventive services list.</p>
+      <p style={{ margin:"9px 0 0", fontSize:14, color:"#4a5072", lineHeight:1.6 }}>Code only what the chart supports. Check the national coverage determination (NCD) and Medicare's preventive services list.</p>
     </div>
   );
   return (
     <div style={{ background:"rgba(245,158,11,0.06)", border:"1.5px solid rgba(245,158,11,0.4)", borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-      <div style={{ fontSize:14, fontWeight:700, color:"#f59e0b", marginBottom:6 }}>This looks like a screening colonoscopy</div>
+      <div style={{ fontSize:15, fontWeight:700, color:"#8a4b00", marginBottom:6 }}>This looks like a screening colonoscopy</div>
       <p style={body}>{dx.join(", ")} {dx.length > 1 ? "are" : "is"} for screening or cancer risk. A diagnostic colonoscopy LCD doesn't decide screening claims, so a missing diagnosis there doesn't settle this denial. Medicare's national screening rules apply.</p>
       {lines.map(l => (
-        <p key={l.cpt} style={{ ...body, fontWeight:700, color:"#f8fafc" }}>
+        <p key={l.cpt} style={{ ...body, fontWeight:700, color:"#0b1033" }}>
           {["G0105", "G0121"].includes(l.cpt)
             ? `${l.cpt}: this is the right type of code for a screening with no procedure. Check the frequency limit first.`
             : ["45378", "44388"].includes(l.cpt)
@@ -449,14 +445,14 @@ function ScreeningCard({ screening }) {
                 : `${l.cpt}: modifier PT is missing. If the screening turned into this procedure, correct the claim to add PT. An appeal with records usually isn't the first step.`}
         </p>
       ))}
-      <div style={{ fontSize:13, fontWeight:700, color:"#e2e8f0", margin:"10px 0 4px" }}>Check in the chart and claim</div>
-      <ul style={{ margin:0, paddingLeft:18, fontSize:13, color:"#c8d8ea", lineHeight:1.7 }}>
+      <div style={{ fontSize:15, fontWeight:700, color:"#0b1033", margin:"10px 0 4px" }}>Check in the chart and claim</div>
+      <ul style={{ margin:0, paddingLeft:18, fontSize:15, color:"#0b1033", lineHeight:1.7 }}>
         <li>It was ordered as a screening. If symptoms prompted it, it's diagnostic: the documented symptom or condition should be coded instead.</li>
         <li>Z12.11 is listed first for a screening, followed by the finding if the chart documents one.</li>
         <li>Date of the last screening: every 24 months for high risk, every 120 months for average risk, or 48 months after a flexible sigmoidoscopy.</li>
         <li>If it followed a positive stool test, the frequency limit may not apply. Check Medicare's modifier KX rule.</li>
       </ul>
-      <p style={{ margin:"9px 0 0", fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>Code only what the chart supports. Rules: Medicare NCD 210.3 and your MAC's screening guidance.</p>
+      <p style={{ margin:"9px 0 0", fontSize:14, color:"#4a5072", lineHeight:1.6 }}>Code only what the chart supports. Rules: Medicare NCD 210.3 and your MAC's screening guidance.</p>
     </div>
   );
 }
@@ -466,8 +462,8 @@ function Fold({ on, note = "not from the policy", children }) {
   if (!on) return <>{children}</>;
   return (
     <details style={{ marginBottom:11 }}>
-      <summary style={{ padding:"12px 14px", borderRadius:10, border:"1.5px solid rgba(148,163,184,0.3)", color:"#c8d8ea", fontSize:13, fontWeight:700, cursor:"pointer", marginBottom:11 }}>
-        AI analysis and general guidance <span style={{ fontWeight:400, color:"#94a3b8" }}>({note})</span>
+      <summary style={{ padding:"12px 14px", borderRadius:10, border:"1.5px solid rgba(148,163,184,0.3)", color:"#0b1033", fontSize:15, fontWeight:700, cursor:"pointer", marginBottom:11 }}>
+        AI analysis and general guidance <span style={{ fontWeight:400, color:"#4a5072" }}>({note})</span>
       </summary>
       {children}
     </details>
@@ -480,9 +476,9 @@ function FollowUpSection({ f, payerName, onSurgery, ask }) {
   const [date, setDate] = useState(f.surgery?.date || "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const row = { fontSize:13, color:"#c8d8ea", lineHeight:1.6, marginTop:4 };
-  const label = { color:"#7dd3fc", fontWeight:700 };
-  const amber = "#f59e0b", list = a => a.join(" and ");
+  const row = { fontSize:15, color:"#0b1033", lineHeight:1.6, marginTop:4 };
+  const label = { color:"#1a2fd6", fontWeight:700 };
+  const amber = "#8a4b00", list = a => a.join(" and ");
   if (!ask && !f.neverPaid.length && !f.wrongModifiers.length) return null;
   const clues = [f.code99024 && "99024, the code for a follow-up visit after surgery", f.modifiers.length > 0 && `modifier ${f.modifiers.join(", ")}, used for care after an earlier surgery`, f.remark && "remark code M144, which is about care before or after surgery"].filter(Boolean);
   const s = f.surgery, inside = s?.items?.filter(i => i.inside) || [];
@@ -506,24 +502,24 @@ function FollowUpSection({ f, payerName, onSurgery, ask }) {
     try { await onSurgery(cpt, date); } catch { setErr("Couldn't check it. Please try again."); }
     setBusy(false);
   }
-  const field = { padding:"9px 11px", borderRadius:7, border:"1px solid rgba(148,163,184,0.35)", background:"#0a1525", color:"#e2e8f0", fontSize:14, minWidth:0, flex:"1 1 130px", boxSizing:"border-box", colorScheme:"dark" };
+  const field = { padding:"9px 11px", borderRadius:7, border:"1px solid rgba(74,80,114,0.6)", background:"#ffffff", color:"#0b1033", fontSize:15, minWidth:0, flex:"1 1 130px", boxSizing:"border-box", colorScheme:"light" };
   return (
-    <div style={{ padding:"9px 0", borderTop:"1px solid rgba(148,163,184,0.18)", marginTop:8 }}>
-      {f.neverPaid.length > 0 && <div style={{ ...row, color:"#f87171", fontWeight:700 }}>Medicare never pays {list(f.neverPaid)} separately, and no modifier changes that.{/medicare/i.test(payerName || "") ? "" : " Other payers may treat it differently."}</div>}
+    <div style={{ padding:"9px 0", borderTop:"1px solid rgba(74,80,114,0.25)", marginTop:8 }}>
+      {f.neverPaid.length > 0 && <div style={{ ...row, color:"#b3261e", fontWeight:700 }}>Medicare never pays {list(f.neverPaid)} separately, and no modifier changes that.{/medicare/i.test(payerName || "") ? "" : " Other payers may treat it differently."}</div>}
       {f.wrongModifiers.map(w => <div key={w.code + w.modifier} style={{ ...row, color:amber }}>Modifier {w.modifier} is for {w.forVisits ? "visit codes" : "procedures"}, so it doesn't fit {w.code}. Ask a coder to check it.</div>)}
       {ask && <>
-        <div style={{ fontSize:14, fontWeight:700, color:clues.length ? amber : "#7dd3fc", lineHeight:1.5, marginTop:4 }}>{clues.length ? "Check the earlier surgery" : "Did the patient have an earlier surgery?"}</div>
+        <div style={{ fontSize:15, fontWeight:700, color:clues.length ? amber : "#1a2fd6", lineHeight:1.5, marginTop:4 }}>{clues.length ? "Check the earlier surgery" : "Did the patient have an earlier surgery?"}</div>
         <div style={row}>{clues.length ? `This claim has ${list(clues)}. The denial may be about that surgery, because its payment also covers normal follow-up care.` : "Payment for a surgery also covers normal follow-up care, for up to 90 days."}</div>
         <div style={row}><span style={label}>Search for: </span>surgery codes 10004–69990 in the 90 days before the denied service. Enter what you find:</div>
         <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginTop:8 }}>
           <input aria-label="Earlier surgery CPT" placeholder="Surgery CPT" value={cpt} onChange={e => setCpt(e.target.value)} style={field} />
           <input aria-label="Earlier surgery date" type="date" value={date} onChange={e => setDate(e.target.value)} style={field} />
-          <button onClick={check} disabled={busy} style={{ padding:"9px 14px", borderRadius:7, border:"none", background:"#38bdf8", color:"#04121f", fontSize:13, fontWeight:700, cursor:"pointer", flex:"0 0 auto" }}>{busy ? "Checking..." : "Check"}</button>
+          <button onClick={check} disabled={busy} style={{ padding:"9px 14px", borderRadius:7, border:"none", background:"#1a2fd6", color:"#ffffff", fontSize:15, fontWeight:700, cursor:"pointer", flex:"0 0 auto" }}>{busy ? "Checking..." : "Check"}</button>
         </div>
-        <p style={{ margin:"5px 0 0", fontSize:12, color:"#94a3b8", lineHeight:1.5 }}>More than one surgery that day? Separate the codes with commas.</p>
+        <p style={{ margin:"5px 0 0", fontSize:14, color:"#4a5072", lineHeight:1.5 }}>More than one surgery that day? Separate the codes with commas.</p>
         <div aria-live="polite">
           {(err || problem) && <p style={{ ...row, color:amber }}>{err || problem}</p>}
-          {!err && s?.items?.map(i => <div key={i.code} style={{ ...row, fontWeight:700, color:i.inside === false ? "#34d399" : amber }}>{verdictLine(i)}</div>)}
+          {!err && s?.items?.map(i => <div key={i.code} style={{ ...row, fontWeight:700, color:i.inside === false ? "#0b6b3a" : amber }}>{verdictLine(i)}</div>)}
           {!err && clues.length > 0 && s?.items && !inside.length && s.items.every(i => i.inside === false) && <div style={row}>The claim still points to an earlier surgery, so check whether there was another one.</div>}
           {!err && inside.length > 0 && <>
             <div style={row}><span style={label}>Then: </span>Open the surgery report and the note for the denied service.</div>
@@ -533,9 +529,9 @@ function FollowUpSection({ f, payerName, onSurgery, ask }) {
               <li>The patient had to go back to the operating room for a problem (78)</li>
               <li>A doctor from a different group or specialty did it</li>
             </ul></div>
-            <div style={{ border:`1.5px solid ${amber}66`, background:`${amber}12`, borderRadius:9, padding:"10px 12px", marginTop:9, fontSize:13, color:"#c8d8ea", lineHeight:1.6 }}><span style={{ fontWeight:700, color:amber }}>Next step: </span>{f.modifiers.length ? `Modifier ${f.modifiers.join(", ")} was entered. Ask a coder whether it matches the notes. If it does, appeal with both notes. If another modifier fits, send a corrected claim. If none fits, the denial is right.` : "If the notes show one of these, ask a coder which modifier fits and send a corrected claim. If they don't, the denial is right."}</div>
+            <div style={{ border:`1.5px solid ${amber}66`, background:`${amber}12`, borderRadius:9, padding:"10px 12px", marginTop:9, fontSize:15, color:"#0b1033", lineHeight:1.6 }}><span style={{ fontWeight:700, color:amber }}>Next step: </span>{f.modifiers.length ? `Modifier ${f.modifiers.join(", ")} was entered. Ask a coder whether it matches the notes. If it does, appeal with both notes. If another modifier fits, send a corrected claim. If none fits, the denial is right.` : "If the notes show one of these, ask a coder which modifier fits and send a corrected claim. If they don't, the denial is right."}</div>
           </>}
-          {!err && s?.items && <p style={{ margin:"6px 0 0", fontSize:11.5, color:"#94a3b8", lineHeight:1.5 }}>Source: CMS physician fee schedule {s.release}.{/medicare/i.test(payerName || "") ? "" : " This payer can use different follow-up days."}</p>}
+          {!err && s?.items && <p style={{ margin:"6px 0 0", fontSize:14, color:"#4a5072", lineHeight:1.5 }}>Source: CMS physician fee schedule {s.release}.{/medicare/i.test(payerName || "") ? "" : " This payer can use different follow-up days."}</p>}
         </div>
       </>}
     </div>
@@ -563,9 +559,9 @@ function bundlingConfirm(payerName) {
 function BundlingCard({ check, payerName, followUp, onSurgery }) {
   const [copied, setCopied] = useState("");
   const box = { background:"rgba(56,189,248,0.05)", border:"1.5px solid rgba(56,189,248,0.3)", borderRadius:11, padding:"13px 15px", marginBottom:11 };
-  const row = { fontSize:13, color:"#c8d8ea", lineHeight:1.6, marginTop:4 };
-  const label = { color:"#7dd3fc", fontWeight:700 };
-  const title = <div style={{ fontSize:15, fontWeight:700, color:"#7dd3fc", marginBottom:4 }}>🔗 Bundling check</div>;
+  const row = { fontSize:15, color:"#0b1033", lineHeight:1.6, marginTop:4 };
+  const label = { color:"#1a2fd6", fontWeight:700 };
+  const title = <div style={{ fontSize:17, fontWeight:700, color:"#1a2fd6", marginBottom:4 }}>🔗 Bundling check</div>;
   const problem = {
     NO_OTHER_CODE: "Add the other codes billed on the same day, then run it again. The tool needs them to see which code this one was included in.",
     NO_CPT: "No valid CPT code was found on the denied line.",
@@ -575,7 +571,7 @@ function BundlingCard({ check, payerName, followUp, onSurgery }) {
   }[check.issue];
   const follow = followUp && <FollowUpSection f={followUp} payerName={payerName} onSurgery={onSurgery}
     ask={!followUp.neverPaid.length && !(check.results.length && check.results.every(r => r.outcome === "INCLUDED_NO_MODIFIER")) && (followUp.signal || followUp.surgery || !check.results.length || check.results.some(r => r.outcome === "NO_EDIT"))} />;
-  if (problem) return <div style={box}>{title}<p style={{ ...row, color:"#f59e0b" }}>{problem}</p>{follow}</div>;
+  if (problem) return <div style={box}>{title}<p style={{ ...row, color:"#8a4b00" }}>{problem}</p>{follow}</div>;
 
   const confirm = bundlingConfirm(payerName);
   const indicator = r => ({ 0: "0 (no modifier allowed)", 1: "1 (a modifier is allowed if the notes support it)" }[r.indicator]);
@@ -589,15 +585,15 @@ function BundlingCard({ check, payerName, followUp, onSurgery }) {
         ? ["The visit dealt with more than the usual check before the procedure, such as a separate problem", "What was found and decided for that problem"]
         : ["A different body part, side or lesion", "Or a different time on the same day", "Or a different provider, if that provider bills separately"],
     };
-    if (r.outcome === "INCLUDED_NO_MODIFIER") return { color:"#f87171", head:`${r.code} is included in ${list(r.with)}. No modifier can separate them.`,
+    if (r.outcome === "INCLUDED_NO_MODIFIER") return { color:"#b3261e", head:`${r.code} is included in ${list(r.with)}. No modifier can separate them.`,
       next:"The denial is most likely right, so an appeal is unlikely to work. Check that both codes were billed correctly. If they were, follow your write-off process. Don't bill the patient for it unless your supervisor confirms it's allowed." };
-    if (r.outcome === "INCLUDED_CHECK_NOTES") return { color:"#f59e0b", head:`${r.code} is included in ${list(r.with)}, unless the notes show it was separate.`, notes,
+    if (r.outcome === "INCLUDED_CHECK_NOTES") return { color:"#8a4b00", head:`${r.code} is included in ${list(r.with)}, unless the notes show it was separate.`, notes,
       next:"If the notes clearly show it, ask a coder which modifier fits and send a corrected claim. If they don't, the denial is right. Never add a modifier only to get paid." };
-    if (r.outcome === "MODIFIER_ON_CLAIM") return { color:"#34d399", head:`${r.code} is normally included in ${list(r.with)}, but modifier ${r.modifiers.join(", ")} was entered.`, notes,
+    if (r.outcome === "MODIFIER_ON_CLAIM") return { color:"#0b6b3a", head:`${r.code} is normally included in ${list(r.with)}, but modifier ${r.modifiers.join(", ")} was entered.`, notes,
       next:"Check that the modifier was on the claim that was sent. If it was and the notes support it, appeal with those notes. If it wasn't on the claim, ask a coder about a corrected claim." };
-    if (r.outcome === "OTHER_CODE_INCLUDED") return { color:"#34d399", head:`${list(r.with)} is included in ${r.code}, not the other way around.`,
+    if (r.outcome === "OTHER_CODE_INCLUDED") return { color:"#0b6b3a", head:`${list(r.with)} is included in ${r.code}, not the other way around.`,
       next:"The payer may have denied the wrong code. Check which code was paid on the EOB, then ask the payer to reprocess the claim. Only one of the two is normally paid." };
-    return { color:"#f59e0b", head:`CMS has no bundling edit between ${r.code} and the other codes you entered.`,
+    return { color:"#8a4b00", head:`CMS has no bundling edit between ${r.code} and the other codes you entered.`,
       next:"Check for an earlier surgery below. If that isn't the reason, ask the payer which code or service it was included in." };
   };
   const views = check.results.map(r => ({ r, v: view(r) }));
@@ -613,10 +609,10 @@ function BundlingCard({ check, payerName, followUp, onSurgery }) {
   return (
     <div style={box}>
       {title}
-      {!check.dateGiven && <p style={{ ...row, color:"#f59e0b" }}>No date of service was entered, so this uses today's edits. For an older claim, enter the date and run it again.</p>}
+      {!check.dateGiven && <p style={{ ...row, color:"#8a4b00" }}>No date of service was entered, so this uses today's edits. For an older claim, enter the date and run it again.</p>}
       {views.map(({ r, v }) => (
-        <div key={r.code} style={{ padding:"9px 0", borderTop:"1px solid rgba(148,163,184,0.18)", marginTop:8 }}>
-          <div style={{ fontSize:14, fontWeight:700, color:v.color, lineHeight:1.5 }}>{v.head}</div>
+        <div key={r.code} style={{ padding:"9px 0", borderTop:"1px solid rgba(74,80,114,0.25)", marginTop:8 }}>
+          <div style={{ fontSize:15, fontWeight:700, color:v.color, lineHeight:1.5 }}>{v.head}</div>
           {r.reason && <div style={row}><span style={label}>CMS reason: </span>{r.reason}</div>}
           {indicator(r) && <div style={row}><span style={label}>CMS modifier indicator: </span>{indicator(r)}</div>}
           {r.ended.map(e => <div key={e.other + e.to} style={row}>CMS lists an edit with {e.other} from {e.from}{e.to ? ` to ${e.to}` : ""}, but it wasn't active on this date.</div>)}
@@ -625,13 +621,13 @@ function BundlingCard({ check, payerName, followUp, onSurgery }) {
             <div style={row}><span style={label}>Then: </span>{v.notes.open}</div>
             <div style={row}><span style={label}>Must show: </span><ul style={{ margin:"2px 0 0", paddingLeft:18 }}>{v.notes.show.map(s => <li key={s}>{s}</li>)}</ul></div>
           </>}
-          <div style={{ border:`1.5px solid ${v.color}66`, background:`${v.color}12`, borderRadius:9, padding:"10px 12px", marginTop:9, fontSize:13, color:"#c8d8ea", lineHeight:1.6 }}><span style={{ fontWeight:700, color:v.color }}>Next step: </span>{v.next}</div>
+          <div style={{ border:`1.5px solid ${v.color}66`, background:`${v.color}12`, borderRadius:9, padding:"10px 12px", marginTop:9, fontSize:15, color:"#0b1033", lineHeight:1.6 }}><span style={{ fontWeight:700, color:v.color }}>Next step: </span>{v.next}</div>
         </div>
       ))}
       {follow}
-      {confirm && <div style={{ ...row, marginTop:10 }}><span style={label}>Confirm with {confirm.who}: </span>{confirm.text} <span style={{ color:"#94a3b8" }}>The result above uses Medicare's rules, and this payer can have its own.</span></div>}
-      <button onClick={copy} style={{ marginTop:8, padding:"9px 13px", borderRadius:7, border:"1px solid rgba(148,163,184,0.35)", background:"transparent", color:"#c8d8ea", fontSize:13, fontWeight:700, cursor:"pointer" }}>{copied || "Copy"}</button>
-      <p style={{ margin:"8px 0 0", fontSize:11.5, color:"#94a3b8", lineHeight:1.5 }}>Source: {source}. CPT is a trademark of the American Medical Association.</p>
+      {confirm && <div style={{ ...row, marginTop:10 }}><span style={label}>Confirm with {confirm.who}: </span>{confirm.text} <span style={{ color:"#4a5072" }}>The result above uses Medicare's rules, and this payer can have its own.</span></div>}
+      <button onClick={copy} style={{ marginTop:8, padding:"9px 13px", borderRadius:7, border:"1px solid rgba(74,80,114,0.6)", background:"transparent", color:"#0b1033", fontSize:15, fontWeight:700, cursor:"pointer" }}>{copied || "Copy"}</button>
+      <p style={{ margin:"8px 0 0", fontSize:14, color:"#4a5072", lineHeight:1.5 }}>Source: {source}. CPT is a trademark of the American Medical Association.</p>
     </div>
   );
 }
@@ -654,10 +650,10 @@ function DocChecklist({ articleId, cpts, icds, coveredDx }) {
 
   if (!data) return (
     <div style={{ marginBottom:11 }}>
-      <button onClick={load} disabled={busy} style={{ width:"100%", padding:"12px 14px", borderRadius:10, border:"1.5px solid rgba(125,211,252,0.45)", background:"rgba(56,189,248,0.1)", color:"#7dd3fc", fontSize:13, fontWeight:700, cursor: busy ? "wait" : "pointer" }}>
+      <button onClick={load} disabled={busy} style={{ width:"100%", padding:"12px 14px", borderRadius:10, border:"1.5px solid rgba(125,211,252,0.45)", background:"rgba(56,189,248,0.1)", color:"#1a2fd6", fontSize:15, fontWeight:700, cursor: busy ? "wait" : "pointer" }}>
         {busy ? "Reading the policy…" : "📋 Which records do I need to send?"}
       </button>
-      {err && <p style={{ margin:"7px 0 0", fontSize:12, color:"#f87171" }}>{err}</p>}
+      {err && <p style={{ margin:"7px 0 0", fontSize:14, color:"#b3261e" }}>{err}</p>}
     </div>
   );
 
@@ -702,16 +698,16 @@ function ChecklistView({ data, cpts, coveredDx = [], noLcd = false, payer = null
     try { await navigator.clipboard.writeText(text); setCopied("Copied"); } catch { setCopied("Copy failed"); }
     setTimeout(() => setCopied(""), 2000);
   }
-  const row = { fontSize:13, color:"#c8d8ea", lineHeight:1.6, marginTop:3 };
-  const label = { color:"#7dd3fc", fontWeight:700 };
+  const row = { fontSize:15, color:"#0b1033", lineHeight:1.6, marginTop:3 };
+  const label = { color:"#1a2fd6", fontWeight:700 };
   const renderRecord = x => (
-    <div key={x.name} style={{ padding:"11px 0", borderTop:"1px solid rgba(148,163,184,0.18)" }}>
-      <label style={{ display:"flex", gap:10, alignItems:"flex-start", cursor:"pointer", fontSize:14, fontWeight:700, color:"#f1f5f9", lineHeight:1.5 }}>
-        <input type="checkbox" checked={!!have[x.name]} onChange={e => { const on = e.target.checked; setHave(h => ({ ...h, [x.name]: on })); }} style={{ width:20, height:20, marginTop:1, flexShrink:0, accentColor:"#34d399" }} />
+    <div key={x.name} style={{ padding:"11px 0", borderTop:"1px solid rgba(74,80,114,0.25)" }}>
+      <label style={{ display:"flex", gap:10, alignItems:"flex-start", cursor:"pointer", fontSize:15, fontWeight:700, color:"#0b1033", lineHeight:1.5 }}>
+        <input type="checkbox" checked={!!have[x.name]} onChange={e => { const on = e.target.checked; setHave(h => ({ ...h, [x.name]: on })); }} style={{ width:20, height:20, marginTop:1, flexShrink:0, accentColor:"#0b6b3a" }} />
         <span>{x.name}</span>
       </label>
       <div style={{ paddingLeft:30 }}>
-        {x.onlyIf && <div style={{ ...row, color:"#f59e0b" }}>Only if {x.onlyIf}</div>}
+        {x.onlyIf && <div style={{ ...row, color:"#8a4b00" }}>Only if {x.onlyIf}</div>}
         <div style={row}><span style={label}>Search for: </span>{x.search}</div>
         <div style={row}><span style={label}>Then: </span>{x.open}</div>
         {x.words?.length > 0 && <div style={row}><span style={label}>Words to look for: </span>{x.words.join(", ")}</div>}
@@ -722,14 +718,14 @@ function ChecklistView({ data, cpts, coveredDx = [], noLcd = false, payer = null
 
   return (
     <div style={{ background:"rgba(56,189,248,0.05)", border:"1.5px solid rgba(56,189,248,0.3)", borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-      <div style={{ fontSize:15, fontWeight:700, color:"#7dd3fc", marginBottom:6 }}>📋 Send these records: CPT {cpts.join(", ")}</div>
+      <div style={{ fontSize:17, fontWeight:700, color:"#1a2fd6", marginBottom:6 }}>📋 Send these records: CPT {cpts.join(", ")}</div>
       {children}
-      {data.ageGroup && <p style={{ margin:"0 0 8px", fontSize:13, color:"#f59e0b", fontWeight:700, lineHeight:1.6 }}>⚠️ {ageLine}</p>}
-      {data.items.length > 0 && state === "loading" && <p role="status" style={{ margin:"6px 0", fontSize:13, color:"#c8d8ea", lineHeight:1.6 }}>Policy found. Making your record list…</p>}
+      {data.ageGroup && <p style={{ margin:"0 0 8px", fontSize:15, color:"#8a4b00", fontWeight:700, lineHeight:1.6 }}>⚠️ {ageLine}</p>}
+      {data.items.length > 0 && state === "loading" && <p role="status" style={{ margin:"6px 0", fontSize:15, color:"#0b1033", lineHeight:1.6 }}>Policy found. Making your record list…</p>}
       {state === "failed" && (
         <>
-          <p style={{ margin:"6px 0", fontSize:13, color:"#f59e0b", lineHeight:1.6 }}>The simple list didn't load. <button onClick={() => loadGuide()} style={{ background:"none", border:"none", padding:0, color:"#7dd3fc", fontSize:13, fontWeight:700, textDecoration:"underline", cursor:"pointer" }}>Try again</button>. Until then, this is what the policy asks for:</p>
-          <ul style={{ margin:0, paddingLeft:18, fontSize:13, color:"#c8d8ea", lineHeight:1.7 }}>
+          <p style={{ margin:"6px 0", fontSize:15, color:"#8a4b00", lineHeight:1.6 }}>The simple list didn't load. <button onClick={() => loadGuide()} style={{ background:"none", border:"none", padding:0, color:"#1a2fd6", fontSize:15, fontWeight:700, textDecoration:"underline", cursor:"pointer" }}>Try again</button>. Until then, this is what the policy asks for:</p>
+          <ul style={{ margin:0, paddingLeft:18, fontSize:15, color:"#0b1033", lineHeight:1.7 }}>
             {data.items.filter(i => i.kind !== "limit").map(i => <li key={i.id}>{i.check || i.quote}{i.need > 0 ? ` (only ${i.need} of these is needed)` : ""}</li>)}
             <li>The report for the denied service (search for {cpts.join(", ")}), with the date and signature</li>
           </ul>
@@ -740,27 +736,27 @@ function ChecklistView({ data, cpts, coveredDx = [], noLcd = false, payer = null
           {needed.map(renderRecord)}
           {sometimes.map(renderRecord)}
           {guide.missed.length > 0 && (
-            <div style={{ ...row, padding:"9px 0", borderTop:"1px solid rgba(148,163,184,0.18)" }}><span style={label}>Also check: </span>
+            <div style={{ ...row, padding:"9px 0", borderTop:"1px solid rgba(74,80,114,0.25)" }}><span style={label}>Also check: </span>
               <ul style={{ margin:"2px 0 0", paddingLeft:18 }}>{guide.missed.map(m => <li key={m}>{m}</li>)}</ul>
             </div>
           )}
-          {guide.stop && <p style={{ margin:"4px 0 10px", fontSize:13, color:"#f59e0b", lineHeight:1.6 }}>⚠️ {guide.stop}</p>}
-          <div aria-live="polite" style={{ border:`1.5px solid ${step ? step.color : "#7dd3fc"}66`, background:`${step ? step.color : "#7dd3fc"}12`, borderRadius:9, padding:"11px 13px" }}>
-            <div style={{ fontSize:14, fontWeight:700, color: step ? step.color : "#7dd3fc" }}>{step ? step.title : "Tick each record when you have it"}</div>
-            <div style={{ fontSize:13, color:"#c8d8ea", lineHeight:1.6, marginTop:3 }}>{step ? step.text : "Can't find one? It may be with another provider. Ask the provider's office before you appeal."}</div>
+          {guide.stop && <p style={{ margin:"4px 0 10px", fontSize:15, color:"#8a4b00", lineHeight:1.6 }}>⚠️ {guide.stop}</p>}
+          <div aria-live="polite" style={{ border:`1.5px solid ${step ? step.color : "#1a2fd6"}66`, background:`${step ? step.color : "#1a2fd6"}12`, borderRadius:9, padding:"11px 13px" }}>
+            <div style={{ fontSize:15, fontWeight:700, color: step ? step.color : "#1a2fd6" }}>{step ? step.title : "Tick each record when you have it"}</div>
+            <div style={{ fontSize:15, color:"#0b1033", lineHeight:1.6, marginTop:3 }}>{step ? step.text : "Can't find one? It may be with another provider. Ask the provider's office before you appeal."}</div>
           </div>
-          {records.some(x => x.suggested) && <p style={{ margin:"8px 0 0", fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>Codes with a name in brackets help you search. If the name doesn't match the record, ask a coder.</p>}
-          <button onClick={copy} style={{ marginTop:10, padding:"9px 13px", borderRadius:7, border:"1px solid rgba(148,163,184,0.35)", background:"transparent", color:"#c8d8ea", fontSize:13, fontWeight:700, cursor:"pointer" }}>{copied || "Copy list"}</button>
+          {records.some(x => x.suggested) && <p style={{ margin:"8px 0 0", fontSize:14, color:"#4a5072", lineHeight:1.6 }}>Codes with a name in brackets help you search. If the name doesn't match the record, ask a coder.</p>}
+          <button onClick={copy} style={{ marginTop:10, padding:"9px 13px", borderRadius:7, border:"1px solid rgba(74,80,114,0.6)", background:"transparent", color:"#0b1033", fontSize:15, fontWeight:700, cursor:"pointer" }}>{copied || "Copy list"}</button>
         </>
       )}
       <details style={{ marginTop:11 }}>
-        <summary style={{ fontSize:12.5, color:"#94a3b8", cursor:"pointer" }}>Policy wording for the appeal letter</summary>
-        <p style={{ margin:"6px 0", fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>
+        <summary style={{ fontSize:14, color:"#4a5072", cursor:"pointer" }}>Policy wording for the appeal letter</summary>
+        <p style={{ margin:"6px 0", fontSize:14, color:"#4a5072", lineHeight:1.6 }}>
           From {data.policies.map((p, i) => (
-            <span key={p.display_id}>{i > 0 && " and "}{p.url ? <a href={p.url} target="_blank" rel="noreferrer" style={{ color:"#7dd3fc" }}>{p.display_id}</a> : p.display_id}</span>
+            <span key={p.display_id}>{i > 0 && " and "}{p.url ? <a href={p.url} target="_blank" rel="noreferrer" style={{ color:"#1a2fd6" }}>{p.display_id}</a> : p.display_id}</span>
           ))}. Nothing you tick is saved or sent.{noLcd ? " No linked LCD was found, so some reasons and limits may be missing." : ""}
         </p>
-        <ul style={{ margin:0, paddingLeft:18, fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>
+        <ul style={{ margin:0, paddingLeft:18, fontSize:14, color:"#4a5072", lineHeight:1.6 }}>
           {data.items.map(i => <li key={i.id} style={{ marginBottom:6 }}>“{i.quote}”{payer ? "" : ` (${i.source})`}</li>)}
         </ul>
       </details>
@@ -785,9 +781,9 @@ const PAYER_POLICY_PAGES = [
 function CodeLine({ c, label }) {
   const bad = c.under.some(u => u.negative), good = c.listed && !bad;
   return (
-    <div style={{ fontSize:12.5, lineHeight:1.6, marginBottom:5, color: bad ? "#f87171" : good ? "#34d399" : "#f59e0b" }}>
+    <div style={{ fontSize:14, lineHeight:1.6, marginBottom:5, color: bad ? "#b3261e" : good ? "#0b6b3a" : "#8a4b00" }}>
       <strong>{label} {c.code}:</strong> {c.listed ? (c.how === "range" ? "inside a code range in this policy" : "found in this policy") : "not found in this policy"}
-      {c.under.map(u => <div key={u.text} style={{ color: u.negative ? "#f87171" : "#94a3b8", fontSize:12 }}>Under: “{u.text}”</div>)}
+      {c.under.map(u => <div key={u.text} style={{ color: u.negative ? "#b3261e" : "#4a5072", fontSize:14 }}>Under: “{u.text}”</div>)}
     </div>
   );
 }
@@ -819,45 +815,57 @@ function PayerPolicyCheck({ payerName, cpts, icds }) {
       <>
         <ChecklistView data={data} cpts={cpts} payer={payer} payerName={payerName}>
           <div style={{ marginBottom:8 }}>
-            {!data.appliesToCodes && <p style={{ margin:"0 0 6px", fontSize:13, color:"#f87171", fontWeight:700, lineHeight:1.6 }}>This policy looks like it's for a different service. Check you have the right one.</p>}
+            {!data.appliesToCodes && <p style={{ margin:"0 0 6px", fontSize:15, color:"#b3261e", fontWeight:700, lineHeight:1.6 }}>This policy looks like it's for a different service. Check you have the right one.</p>}
             {data.cptCheck.filter(c => !c.listed || c.under.some(u => u.negative)).map(c => <CodeLine key={c.code} c={c} label="CPT" />)}
             {data.icdCheck.filter(c => (data.hasIcdList && !c.listed) || c.under.some(u => u.negative)).map(c => <CodeLine key={c.code} c={c} label="ICD-10" />)}
-            {data.diagnosisFits === "no" && <p style={{ margin:"0 0 6px", fontSize:13, color:"#f59e0b", fontWeight:700, lineHeight:1.6 }}>{icds.join(", ")} looks like a different condition. {data.policyCondition ? `This policy covers the service for: ${data.policyCondition}. ` : ""}Ask a coder to check it against the chart.</p>}
-            <p style={{ margin:0, fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>Policy: {data.policies[0].display_id}. {data.dates.length ? `${data.dates.find(d => /effective/i.test(d)) || data.dates[0]}.` : "No effective date found."}</p>
-            {data.ended && <p style={{ margin:"6px 0 0", fontSize:13, color:"#f59e0b", fontWeight:700, lineHeight:1.6 }}>This is an old version. It ended on {data.ended}. Use it only if the date of service was on or before that day. Otherwise paste the current policy.</p>}
+            {data.diagnosisFits === "no" && <p style={{ margin:"0 0 6px", fontSize:15, color:"#8a4b00", fontWeight:700, lineHeight:1.6 }}>{icds.join(", ")} looks like a different condition. {data.policyCondition ? `This policy covers the service for: ${data.policyCondition}. ` : ""}Ask a coder to check it against the chart.</p>}
+            <p style={{ margin:0, fontSize:14, color:"#4a5072", lineHeight:1.6 }}>Policy: {data.policies[0].display_id}. {data.dates.length ? `${data.dates.find(d => /effective/i.test(d)) || data.dates[0]}.` : "No effective date found."}</p>
+            {data.ended && <p style={{ margin:"6px 0 0", fontSize:15, color:"#8a4b00", fontWeight:700, lineHeight:1.6 }}>This is an old version. It ended on {data.ended}. Use it only if the date of service was on or before that day. Otherwise paste the current policy.</p>}
           </div>
-          {data.items.length === 0 && <p style={{ margin:"0 0 10px", fontSize:12.5, color:"#f59e0b", lineHeight:1.6 }}>No criteria for these codes were found in this policy. Check that it's the right one.</p>}
+          {data.items.length === 0 && <p style={{ margin:"0 0 10px", fontSize:14, color:"#8a4b00", lineHeight:1.6 }}>No criteria for these codes were found in this policy. Check that it's the right one.</p>}
         </ChecklistView>
-        <button onClick={() => { setData(null); setErr(""); }} style={{ margin:"0 0 11px", padding:"8px 12px", borderRadius:7, border:"1px solid rgba(148,163,184,0.35)", background:"transparent", color:"#c8d8ea", fontSize:12, fontWeight:700, cursor:"pointer" }}>Use a different policy</button>
+        <button onClick={() => { setData(null); setErr(""); }} style={{ margin:"0 0 11px", padding:"8px 12px", borderRadius:7, border:"1px solid rgba(74,80,114,0.6)", background:"transparent", color:"#0b1033", fontSize:14, fontWeight:700, cursor:"pointer" }}>Use a different policy</button>
       </>
     );
   }
   return (
     <div style={{ background:"rgba(56,189,248,0.05)", border:"1.5px solid rgba(56,189,248,0.3)", borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-      <label htmlFor="payer-policy" style={{ display:"block", fontSize:14, fontWeight:700, color:"#7dd3fc", marginBottom:4 }}>📋 Check the chart against {payerName ? `${payerName}'s` : "the payer's"} policy</label>
-      <p style={{ margin:"0 0 9px", fontSize:12.5, color:"#94a3b8", lineHeight:1.6 }}>
+      <label htmlFor="payer-policy" style={{ display:"block", fontSize:15, fontWeight:700, color:"#1a2fd6", marginBottom:4 }}>📋 Check the chart against {payerName ? `${payerName}'s` : "the payer's"} policy</label>
+      <p style={{ margin:"0 0 9px", fontSize:14, color:"#4a5072", lineHeight:1.6 }}>
         Paste the link to the medical policy for CPT {cpts.join(", ")}. If the link doesn't work, paste the policy's text. Policy text only, no patient details.
-        {page && <> <a href={page[2]} target="_blank" rel="noreferrer" style={{ color:"#7dd3fc" }}>Find it on the {page[1]} site ↗</a></>}
+        {page && <> <a href={page[2]} target="_blank" rel="noreferrer" style={{ color:"#1a2fd6" }}>Find it on the {page[1]} site ↗</a></>}
         {isBlue && !page && " Each Blue plan has its own policies, so use the one for the plan on the patient's card."}
       </p>
-      <p style={{ margin:"0 0 9px", fontSize:12, color:"#94a3b8", lineHeight:1.6 }}>Is this a Medicare plan? Add the word Medicare and the state to the payer name, then analyze again.</p>
+      <p style={{ margin:"0 0 9px", fontSize:14, color:"#4a5072", lineHeight:1.6 }}>Is this a Medicare plan? Add the word Medicare and the state to the payer name, then analyze again.</p>
       <textarea id="payer-policy" value={input} onChange={e => setInput(e.target.value)} rows={3} placeholder="https://…  or the policy text"
-        style={{ width:"100%", boxSizing:"border-box", padding:"10px 12px", borderRadius:8, border:"1px solid rgba(148,163,184,0.35)", background:"#0b1628", color:"#e2e8f0", fontSize:13, fontFamily:"inherit", resize:"vertical" }} />
-      {err && <p role="alert" style={{ margin:"7px 0 0", fontSize:12.5, color:"#f87171", lineHeight:1.6 }}>{err}</p>}
-      <button onClick={load} disabled={busy} style={{ marginTop:9, width:"100%", padding:"12px 14px", borderRadius:10, border:"1.5px solid rgba(125,211,252,0.45)", background:"rgba(56,189,248,0.1)", color:"#7dd3fc", fontSize:13, fontWeight:700, cursor: busy ? "wait" : "pointer" }}>
+        style={{ width:"100%", boxSizing:"border-box", padding:"10px 12px", borderRadius:8, border:"1px solid rgba(74,80,114,0.6)", background:"#ffffff", color:"#0b1033", fontSize:15, fontFamily:"inherit", resize:"vertical" }} />
+      {err && <p role="alert" style={{ margin:"7px 0 0", fontSize:14, color:"#b3261e", lineHeight:1.6 }}>{err}</p>}
+      <button onClick={load} disabled={busy} style={{ marginTop:9, width:"100%", padding:"12px 14px", borderRadius:10, border:"1.5px solid rgba(125,211,252,0.45)", background:"rgba(56,189,248,0.1)", color:"#1a2fd6", fontSize:15, fontWeight:700, cursor: busy ? "wait" : "pointer" }}>
         {busy ? "Reading the policy… this can take up to a minute" : "Build the checklist"}
       </button>
     </div>
   );
 }
 
+// "50", "co 50" and "CO-50" all mean the same code. An unknown code is kept as typed, and the AI defines it.
+function toDenialCode(text) {
+  const t = text.trim().toUpperCase(), m = t.match(/^(CO|PR|OA|PI|CR)?[\s-]*([A-Z]{0,2}\d{1,3}[A-Z]?)$/);
+  if (!m) return "";
+  if (m[1]) return `${m[1]}-${m[2]}`;
+  return [m[2], `CO-${m[2]}`, `PR-${m[2]}`, `OA-${m[2]}`].find(k => DENIAL_CODES[k]) || (m[2].length > 1 ? m[2] : "");
+}
+
 export default function DenialAnalyzer() {
   const [denialCode, setDenialCode]       = useState("");
   const [denialSearch, setDenialSearch]   = useState("");
-  const [billedLines, setBilledLines]     = useState([]);
-  const [deniedLines, setDeniedLines]     = useState([]);
-  const [inputVal, setInputVal]           = useState("");
-  const [mode, setMode]                   = useState("billed");
+  const [deniedText, setDeniedText]       = useState("");
+  const [billedText, setBilledText]       = useState("");
+  const [pasted, setPasted]               = useState("");
+  const [pasteNote, setPasteNote]         = useState("");
+  const [cptError, setCptError]           = useState("");
+  const [typing, setTyping]               = useState(false);
+  const [paused, setPaused]               = useState(false);
+  const [jump, setJump]                   = useState(null); // moves the claim in the background to a stage
   const [additionalContext, setAdditionalContext] = useState("");
   const [rarcCode, setRarcCode]           = useState("");
   const [icd10Codes, setIcd10Codes]       = useState("");
@@ -871,8 +879,20 @@ export default function DenialAnalyzer() {
   // ── NEW: loading stage for cycling messages ────────────────────────────────
   const [loadingStage, setLoadingStage]   = useState(0);
 
-  const inputRef  = useRef(null);
+  const codeRef   = useRef(null);
+  const cptRef    = useRef(null);
   const resultRef = useRef(null);
+
+  // The background stays still if the biller paused it before, or if the device asks for less motion.
+  useEffect(() => {
+    let saved = null;
+    try { saved = localStorage.getItem("pauseBackground"); } catch {}
+    setPaused(saved ? saved === "yes" : window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, []);
+  function togglePause() {
+    setPaused(!paused);
+    try { localStorage.setItem("pauseBackground", paused ? "no" : "yes"); } catch {}
+  }
 
   // ── Cycle loading stage every 3.5s while loading ──────────────────────────
   useEffect(() => {
@@ -893,54 +913,43 @@ export default function DenialAnalyzer() {
       ).slice(0, 12)
     : [];
 
-  // Allow any denial code that isn't in the dictionary to be used as a custom code (AI-analyzed).
-  const typedCode = denialSearch.trim().toUpperCase();
-  const looksLikeCustomCode =
-    !DENIAL_CODES[typedCode] &&
-    typedCode.length >= 2 &&
-    /^([A-Z]{2}-)?[A-Z]?\d{1,3}[A-Z]?$/.test(typedCode);
+  const typedCode   = denialSearch.trim().toUpperCase();
+  const deniedLines = parseLines(deniedText).lines;
+  const billedLines = parseLines(billedText).lines;
 
-  // One line: CPT, then up to 4 modifiers, then a diagnosis. Hyphens, spaces and commas all work.
-  // Anything that isn't understood gives a message, so nothing is dropped silently.
-  function parseEntry(raw) {
-    const [cpt, ...rest] = raw.toUpperCase().split(/[\s,;\-\u2010-\u2015]+/).filter(Boolean);
-    if (!cpt || (!/^\d{4,5}[A-Z0-9]?$/.test(cpt) && !/^[A-Z]\d{2}/.test(cpt)))
-      return { error: "Start with the CPT, then the modifiers, then the diagnosis. Example: 99213-25 E11.9" };
-    const modifiers = [], dxs = [];
-    for (const x of rest) {
-      if (/^[A-Z0-9]{2}$/.test(x)) modifiers.push(x);
-      else if (/^(\d{5}|\d{4}[A-Z]|[A-Z]\d{4})$/.test(x) && !/^[A-Z]\d{4}$/.test(x)) return { error: `Add one CPT at a time. Add ${cpt} first, then ${x}.` };
-      else if (/^[A-Z]\d[A-Z0-9](\.?[A-Z0-9]{1,4})?$/.test(x)) dxs.push(x);
-      else return { error: `"${x}" wasn't recognized. A modifier has 2 characters, like 59 or RT.` };
-    }
-    if (modifiers.length > 4) return { error: "A claim line can have up to 4 modifiers." };
-    if (dxs.length > 1) return { error: "Add one diagnosis here. Put the others in the ICD-10 box below." };
-    return { cpt, modifier: modifiers.join("-"), modifiers, dx: dxs[0] || "", id: Date.now() + Math.random() };
-  }
-
-  function handleAdd() {
-    setError("");
-    if (!inputVal.trim()) return;
-    const parsed = parseEntry(inputVal);
-    if (parsed.error) { setError(parsed.error); return; }
-    if (mode === "billed") setBilledLines(l => [...l, parsed]);
-    else setDeniedLines(l => [...l, parsed]);
-    setInputVal("");
-    inputRef.current?.focus();
+  // Fills the form from a pasted remittance. The pasted text is read here and is not sent anywhere.
+  function handlePaste(text) {
+    setPasted(text);
+    const r = readRemittance(text);
+    const code = toDenialCode(r.code);
+    if (!code && !r.denied) { setPasteNote(r.notes[0] || (text.trim() ? "No denial code or CPT was found. Fill in the boxes below." : "")); return; }
+    setDenialCode(code); setDenialSearch(code);
+    setBilledText(r.billed); setRarcCode(r.rarc); setDateOfService(r.date);
+    setPlaceOfService(PLACE_OF_SERVICE[r.pos] ? r.pos : "");
+    if (r.payer) setPayerName(r.payer);
+    if (r.dx || r.denied !== deniedText) setIcd10Codes(r.dx); // never keep another claim's diagnosis
+    setDeniedText(r.denied); setCptError(""); setError("");
+    const missing = [!code && "the denial code", !r.denied && "the denied CPT", !r.payer && !payerName && "the payer", !r.dx && "the diagnosis"].filter(Boolean);
+    setPasteNote([...r.notes, missing.length ? `Add ${missing.join(" and ")}, then check the rest.` : "Check the boxes below before you continue."].join(" "));
+    setJump({ stage: 6 });
   }
 
   async function runAnalysis() {
     setError("");
-    if (!denialCode)          { setError("Please select a denial code first."); return; }
-    if (deniedLines.length === 0) { setError("Please add at least one denied CPT code."); return; }
+    if (!denialCode) { setError("Enter the denial code from the remittance, like CO-50."); codeRef.current?.focus(); return; }
+    const problem = parseLines(deniedText).error || (deniedLines.length ? "" : "Enter the CPT that was denied.");
+    if (problem) { setCptError(problem); cptRef.current?.focus(); return; }
+    const billedProblem = parseLines(billedText).error;
+    if (billedProblem) { setError(`Other CPTs on the claim: ${billedProblem}`); return; }
+    setJump({ stage: 7 });
     setLoading(true);
     setResult(null);
 
     const codeInfo   = DENIAL_CODES[denialCode.toUpperCase()];
     const billedStr  = billedLines.length > 0
-      ? billedLines.map(l => `${l.cpt}${l.modifier ? "-" + l.modifier : ""}${l.dx ? " [" + l.dx + "]" : ""}`).join(", ")
+      ? billedLines.map(lineText).join(", ")
       : "Not provided";
-    const deniedStr  = deniedLines.map(l => `${l.cpt}${l.modifier ? "-" + l.modifier : ""}${l.dx ? " [" + l.dx + "]" : ""}`).join(", ");
+    const deniedStr  = deniedLines.map(lineText).join(", ");
 
     // Structured modifier summary so the AI reliably sees every modifier on every line.
     const modLine = (label, lines) => lines
@@ -972,12 +981,13 @@ export default function DenialAnalyzer() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Analysis failed");
       setResult({ ai: data, codeInfo, denialCode, rarcCode: rarcCode.trim().toUpperCase() || null, payerName: payerName.trim(), claim: { billedStr, deniedStr, dateOfService: askDate ? dateOfService || null : null } });
+      setJump({ stage: 8 });
     } catch (err) {
       setError(err.message || "Analysis failed. Please try again.");
     }
 
     setLoading(false);
-    setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    setTimeout(() => resultRef.current?.scrollIntoView({ behavior: paused ? "auto" : "smooth", block: "start" }), 150);
   }
 
   // Adds an earlier surgery to a bundling result. Only the CMS check runs again, not the AI.
@@ -991,9 +1001,11 @@ export default function DenialAnalyzer() {
   }
 
   function reset() {
-    setDenialCode(""); setDenialSearch(""); setBilledLines([]); setDeniedLines([]);
-    setInputVal(""); setResult(null); setError(""); setAdditionalContext(""); setMode("billed");
+    setDenialCode(""); setDenialSearch(""); setDeniedText(""); setBilledText(""); setPasted(""); setPasteNote(""); setCptError("");
+    setResult(null); setError(""); setAdditionalContext("");
     setRarcCode(""); setIcd10Codes(""); setPayerName(""); setPlaceOfService(""); setDateOfService("");
+    setJump({ stage: 0 });
+    window.scrollTo(0, 0);
   }
 
   const ai          = result?.ai;
@@ -1010,17 +1022,17 @@ export default function DenialAnalyzer() {
   const aiLeads = !!ai?.bundlingCheck && !ai.bundlingHeadline;
   const sourcesCard = ai?.sources?.length > 0 && (
 <div style={{ background:"rgba(56,189,248,0.04)", border:"1.5px solid rgba(56,189,248,0.2)", borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-                    <div style={{ fontSize:11, fontWeight:700, color:ACCENT, textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:10 }}>
+                    <div style={{ fontSize:14, fontWeight:700, color:ACCENT, marginBottom:10 }}>
                       🌐 Sources Used by AI — Verify Manually
                     </div>
                     <div style={{ display:"flex", flexDirection:"column", gap:7 }}>
                       {ai.sources.map((s, i) => (
                         <a key={i} href={s.url} target="_blank" rel="noopener noreferrer"
                           style={{ display:"flex", alignItems:"flex-start", gap:9, padding:"8px 11px", borderRadius:8, background:"rgba(14,116,144,0.08)", border:"1px solid rgba(14,116,144,0.25)", textDecoration:"none" }}>
-                          <span style={{ fontSize:14, marginTop:1, flexShrink:0 }}>📄</span>
+                          <span style={{ fontSize:15, marginTop:1, flexShrink:0 }}>📄</span>
                           <div style={{ minWidth:0 }}>
-                            <div style={{ fontSize:12, fontWeight:700, color:ACCENT, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{s.title}</div>
-                            <div style={{ fontSize:10, color:"#3a5a7a", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{s.url}</div>
+                            <div style={{ fontSize:14, fontWeight:700, color:ACCENT, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{s.title}</div>
+                            <div style={{ fontSize:13, color:"#4a5072", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{s.url}</div>
                           </div>
                         </a>
                       ))}
@@ -1029,11 +1041,53 @@ export default function DenialAnalyzer() {
   );
   // Bundling results decided by the CMS data get plain-language headlines. With a modifier allowed but none
   // entered, the answer is in the notes, so there is no verdict or score.
-  const plain = { NOTES: { icon:"🔍", label:"CHECK THE NOTES FIRST", color:"#f59e0b" }, RIGHT: { icon:"❌", label:"THE DENIAL LOOKS RIGHT", color:"#f87171" }, WRONG: { icon:"✅", label:"THE DENIAL LOOKS WRONG", color:"#86efac" },
-    SURGERY: { icon:"🔍", label:"CHECK THE EARLIER SURGERY FIRST", color:"#f59e0b" }, PAYER: { icon:"❓", label:"ASK THE PAYER FIRST", color:"#f59e0b" } }[ai?.bundlingHeadline];
-  const vc = plain ? plain.color : ai?.verdict === "FALSE" ? "#22c55e" : ai?.verdict === "LIKELY_FALSE" ? "#86efac" : ai?.verdict === "TRUE" ? "#ef4444" : ai?.verdict === "LIKELY_TRUE" ? "#f59e0b" : "#94a3b8";
-  const vl = plain ? plain.label : ai?.verdict === "TRUE" ? "TRUE DENIAL" : ai?.verdict === "FALSE" ? "FALSE DENIAL" : ai?.verdict === "LIKELY_TRUE" ? "LIKELY TRUE DENIAL" : ai?.verdict === "LIKELY_FALSE" ? "LIKELY FALSE DENIAL" : "CANNOT DETERMINE";
+  const plain = { NOTES: { icon:"🔍", label:"Check the notes first", color:"#8a4b00" }, RIGHT: { icon:"❌", label:"The denial looks right", color:"#b3261e" }, WRONG: { icon:"✅", label:"The denial looks wrong", color:"#0b6b3a" },
+    SURGERY: { icon:"🔍", label:"Check the earlier surgery first", color:"#8a4b00" }, PAYER: { icon:"❓", label:"Ask the payer first", color:"#8a4b00" } }[ai?.bundlingHeadline];
+  const vc = plain ? plain.color : ai?.verdict === "FALSE" ? "#0b6b3a" : ai?.verdict === "LIKELY_FALSE" ? "#0b6b3a" : ai?.verdict === "TRUE" ? "#b3261e" : ai?.verdict === "LIKELY_TRUE" ? "#8a4b00" : "#4a5072";
+  const vl = plain ? plain.label : ai?.verdict === "TRUE" ? "True denial" : ai?.verdict === "FALSE" ? "False denial" : ai?.verdict === "LIKELY_TRUE" ? "Likely true denial" : ai?.verdict === "LIKELY_FALSE" ? "Likely false denial" : "Cannot determine";
   const vi = plain ? plain.icon : isFalse ? "✅" : isTrue ? "❌" : isUncertain ? "❓" : "⚠️";
+
+  // Boxes that matter most for this denial sit in the main form. The rest stay under "Add more details".
+  const group = Object.keys(CARC_GROUPS).find(g => CARC_GROUPS[g].includes(carcNumber(denialCode)));
+  const front = [...(askDate ? ["billed", "date"] : []), ...(group === "auth" ? ["pos"] : []), ...(carcNumber(denialCode) === "16" ? ["rarc"] : [])];
+  const remark = RARC_CODES[rarcCode.trim().toUpperCase()];
+  const boxes = {
+    billed: (
+      <label key="billed" className="field">Other CPTs on the claim
+        <input value={billedText} onChange={e => setBilledText(e.target.value)} placeholder="99214-25, 20610-RT" autoComplete="off" spellCheck={false} />
+        <small>Every other code billed that day.</small>
+      </label>
+    ),
+    date: (
+      <label key="date" className="field">Date of service
+        <input type="date" value={dateOfService} onChange={e => setDateOfService(e.target.value)} />
+        <small>Bundling rules change every quarter.</small>
+      </label>
+    ),
+    pos: (
+      <label key="pos" className="field">Place of service
+        <select value={placeOfService} onChange={e => setPlaceOfService(e.target.value)}>
+          <option value="">Choose one</option>
+          {Object.entries(PLACE_OF_SERVICE).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+        </select>
+      </label>
+    ),
+    rarc: (
+      <label key="rarc" className="field">Remark code (RARC)
+        <input value={rarcCode} onChange={e => setRarcCode(e.target.value)} placeholder="M76" autoComplete="off" spellCheck={false} />
+        {rarcCode.trim() && <small>{remark ? remark.description : "Not in the built-in list. The AI will look it up."}</small>}
+      </label>
+    ),
+    context: (
+      <label key="context" className="field wide">Anything else about this claim
+        <textarea value={additionalContext} onChange={e => setAdditionalContext(e.target.value)} rows={2} placeholder="Authorization was obtained before the visit" />
+        <small>This is sent for analysis, so leave out patient details.</small>
+      </label>
+    ),
+  };
+  const rest = ["billed", "pos", "rarc", "context"].filter(k => !front.includes(k));
+  const filledRest = (billedText && !front.includes("billed")) || (placeOfService && !front.includes("pos")) || (rarcCode && !front.includes("rarc")) || additionalContext;
+  const options = filteredCodes.filter(([k]) => k !== denialSearch.trim().toUpperCase());
 
   return (
     <>
@@ -1043,284 +1097,73 @@ export default function DenialAnalyzer() {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
-      <div style={{ minHeight:"100vh", background:DARK, fontFamily:"'Segoe UI',system-ui,sans-serif", padding:"20px 14px 48px" }}>
-        <div style={{ maxWidth:800, margin:"0 auto" }}>
+      <div className={`page ${archivo.className}`}>
+        <header className="top">
+          <div className="brand">Denial Analyzer</div>
+          <button type="button" className="pause" onClick={togglePause}>{paused ? "Play background" : "Pause background"}</button>
+        </header>
+        <Lifecycle calm={typing || loading || !!result} paused={paused} jump={jump} tag={deniedLines[0] ? [deniedLines[0].cpt, deniedLines[0].modifier].filter(Boolean).join("-") : ""} />
 
-          <div style={{ textAlign:"center", marginBottom:24 }}>
-            <div style={{ display:"inline-flex", alignItems:"center", gap:7, background:"rgba(56,189,248,0.08)", border:"1px solid rgba(56,189,248,0.2)", borderRadius:999, padding:"4px 14px", marginBottom:12 }}>
-              <span style={{ width:6, height:6, borderRadius:"50%", background:ACCENT, display:"inline-block" }}/>
-              <span style={{ fontSize:11, color:ACCENT, fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase" }}>AI-Powered · All CARC &amp; RARC Codes</span>
-            </div>
-            <h1 style={{ margin:"0 0 6px", fontSize:28, fontWeight:800, color:"#e8f4ff", letterSpacing:"-0.02em" }}>
-              Medical Billing Denial <span style={{ color:ACCENT }}>Analyzer</span>
-            </h1>
-            <p style={{ margin:0, color:"#4a6a8a", fontSize:13, maxWidth:460, marginLeft:"auto", marginRight:"auto" }}>
-              Select any denial code · Enter CPT codes · Get instant AI verdict with exact next steps
-            </p>
-          </div>
+        <main className="work">
+          <h1>Let&apos;s get this claim moving again.</h1>
 
-          <div style={{ background:CARD, border:`1px solid ${BORDER}`, borderRadius:16, padding:"20px", marginBottom:12 }}>
+          <form className="card claim" noValidate onSubmit={e => { e.preventDefault(); if (!loading) runAnalysis(); }} onFocus={e => setTyping(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))} onBlur={() => setTyping(false)}>
+            <label className="field wide">Paste the remittance lines, or fill in the boxes below
+              <textarea className="paste" value={pasted} onChange={e => handlePaste(e.target.value)} rows={3} spellCheck={false} placeholder={"SVC*HC:95810*895*0~\nCAS*CO*50*895~"} />
+              <small>{pasteNote && <strong role="status">{pasteNote} </strong>}The pasted text stays on this page. Only the details in the boxes are sent.</small>
+            </label>
 
-            {/* ── STEP 1: DENIAL CODE ── */}
-            <div style={{ marginBottom:16 }}>
-              <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:8, display:"flex", alignItems:"center", gap:7 }}>
-                <span style={{ background:ACCENT, color:DARK, borderRadius:"50%", width:17, height:17, display:"inline-flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:800 }}>1</span>
-                Denial Code (CARC or RARC)
-              </div>
-              <div style={{ position:"relative" }}>
-                <input value={denialSearch}
-                  onChange={e => { setDenialSearch(e.target.value); setShowDropdown(true); }}
-                  onFocus={() => setShowDropdown(true)}
-                  onBlur={() => setTimeout(() => setShowDropdown(false), 200)}
-                  placeholder="Type code or keyword... e.g. CO-59, PR-1, OA-45, N95, auth, timely, duplicate"
-                  style={{ width:"100%", padding:"10px 13px", borderRadius:8, border:`2px solid ${selectedCode ? selectedCode.color+"60" : BORDER}`, background:"#0a1525", color:"#d0e8ff", fontSize:13, fontFamily:"monospace", outline:"none", boxSizing:"border-box" }}
-                />
-                {showDropdown && (filteredCodes.length > 0 || looksLikeCustomCode) && (
-                  <div style={{ position:"absolute", top:"calc(100% + 4px)", left:0, right:0, background:CARD2, border:`1px solid ${BORDER}`, borderRadius:10, zIndex:200, boxShadow:"0 16px 40px rgba(0,0,0,0.6)", maxHeight:260, overflowY:"auto" }}>
-                    {filteredCodes.map(([key, val]) => (
-                      <div key={key}
-                        onClick={() => { setDenialCode(key); setDenialSearch(`${key} — ${val.label}`); setShowDropdown(false); }}
-                        style={{ padding:"9px 13px", cursor:"pointer", display:"flex", alignItems:"center", gap:9, borderBottom:`1px solid ${BORDER}` }}
-                        onMouseEnter={e => e.currentTarget.style.background = "#1a2d47"}
-                        onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                        <span style={{ fontSize:14, flexShrink:0 }}>{val.icon}</span>
-                        <div style={{ flex:1, minWidth:0 }}>
-                          <div style={{ display:"flex", alignItems:"center", gap:7 }}>
-                            <span style={{ fontFamily:"monospace", fontWeight:700, fontSize:12, color:val.color }}>{key}</span>
-                            <span style={{ fontSize:12, color:"#c8d8ea" }}>{val.label}</span>
-                          </div>
-                          <div style={{ fontSize:11, color:"#3a5a7a", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{val.description}</div>
-                        </div>
-                        <span style={{ fontSize:10, color:val.color, background:`${val.color}15`, borderRadius:4, padding:"2px 6px", fontWeight:700, flexShrink:0, whiteSpace:"nowrap" }}>{val.category}</span>
-                      </div>
-                    ))}
-                    {looksLikeCustomCode && (
-                      <div
-                        onClick={() => { setDenialCode(typedCode); setDenialSearch(typedCode); setShowDropdown(false); }}
-                        style={{ padding:"9px 13px", cursor:"pointer", display:"flex", alignItems:"center", gap:9 }}
-                        onMouseEnter={e => e.currentTarget.style.background = "#1a2d47"}
-                        onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                        <span style={{ fontSize:14, flexShrink:0 }}>✨</span>
-                        <div style={{ flex:1, minWidth:0 }}>
-                          <div style={{ display:"flex", alignItems:"center", gap:7 }}>
-                            <span style={{ fontFamily:"monospace", fontWeight:700, fontSize:12, color:ACCENT }}>{typedCode}</span>
-                            <span style={{ fontSize:12, color:"#c8d8ea" }}>Use as custom code</span>
-                          </div>
-                          <div style={{ fontSize:11, color:"#3a5a7a" }}>Not in dictionary — the AI will define and analyze it</div>
-                        </div>
-                        <span style={{ fontSize:10, color:ACCENT, background:`${ACCENT}15`, borderRadius:4, padding:"2px 6px", fontWeight:700, flexShrink:0, whiteSpace:"nowrap" }}>Custom</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-              {!selectedCode && denialCode && (
-                <div style={{ marginTop:8, display:"flex", alignItems:"center", gap:9, padding:"8px 13px", borderRadius:8, background:`${ACCENT}10`, border:`1.5px solid ${ACCENT}40` }}>
-                  <span style={{ fontSize:18 }}>✨</span>
-                  <div style={{ flex:1 }}>
-                    <div style={{ display:"flex", alignItems:"center", gap:7, flexWrap:"wrap" }}>
-                      <span style={{ fontFamily:"monospace", fontWeight:800, fontSize:13, color:ACCENT }}>{denialCode}</span>
-                      <span style={{ fontSize:13, color:"#c8d8ea", fontWeight:600 }}>Custom code</span>
-                      <span style={{ fontSize:10, color:ACCENT, background:`${ACCENT}20`, borderRadius:4, padding:"2px 7px", fontWeight:700 }}>AI-defined</span>
-                    </div>
-                    <div style={{ fontSize:11, color:"#4a6a8a", marginTop:2 }}>Not in the local dictionary — its official meaning will be resolved by AI in the analysis</div>
-                  </div>
-                  <button onClick={() => { setDenialCode(""); setDenialSearch(""); }} style={{ background:"none", border:"none", color:"#3a5a7a", cursor:"pointer", fontSize:16 }}>×</button>
-                </div>
-              )}
-              {selectedCode && (
-                <div style={{ marginTop:8, display:"flex", alignItems:"center", gap:9, padding:"8px 13px", borderRadius:8, background:`${selectedCode.color}10`, border:`1.5px solid ${selectedCode.color}40` }}>
-                  <span style={{ fontSize:18 }}>{selectedCode.icon}</span>
-                  <div style={{ flex:1 }}>
-                    <div style={{ display:"flex", alignItems:"center", gap:7, flexWrap:"wrap" }}>
-                      <span style={{ fontFamily:"monospace", fontWeight:800, fontSize:13, color:selectedCode.color }}>{denialCode}</span>
-                      <span style={{ fontSize:13, color:"#c8d8ea", fontWeight:600 }}>{selectedCode.label}</span>
-                      <span style={{ fontSize:10, color:selectedCode.color, background:`${selectedCode.color}20`, borderRadius:4, padding:"2px 7px", fontWeight:700 }}>{selectedCode.category}</span>
-                    </div>
-                    <div style={{ fontSize:11, color:"#4a6a8a", marginTop:2 }}>{selectedCode.description}</div>
-                  </div>
-                  <button onClick={() => { setDenialCode(""); setDenialSearch(""); }} style={{ background:"none", border:"none", color:"#3a5a7a", cursor:"pointer", fontSize:16 }}>×</button>
-                </div>
-              )}
-            </div>
-
-            {/* ── STEP 2: CPT CODES ── */}
-            <div style={{ marginBottom:14 }}>
-              <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:8, display:"flex", alignItems:"center", gap:7 }}>
-                <span style={{ background:ACCENT, color:DARK, borderRadius:"50%", width:17, height:17, display:"inline-flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:800 }}>2</span>
-                CPT Codes
-              </div>
-              <div style={{ display:"flex", gap:7, marginBottom:10 }}>
-                {[["billed","✓ Billed CPTs","All codes on the claim"],["denied","✗ Denied CPT(s)","Codes that got this denial"]].map(([m,lbl,hint]) => (
-                  <button key={m} onClick={() => setMode(m)}
-                    style={{ flex:1, padding:"8px 12px", borderRadius:8, border:`2px solid ${mode===m?(m==="denied"?"rgba(239,68,68,0.5)":ACCENT+"80"):BORDER}`, background:mode===m?(m==="denied"?"rgba(239,68,68,0.08)":"rgba(56,189,248,0.06)"):"transparent", cursor:"pointer", textAlign:"left" }}>
-                    <div style={{ fontSize:12, fontWeight:700, color:mode===m?(m==="denied"?"#f87171":ACCENT):"#3a5a7a" }}>{lbl}</div>
-                    <div style={{ fontSize:11, color:"#2a4a6a" }}>{hint}</div>
-                  </button>
-                ))}
-              </div>
-              <div style={{ display:"flex", gap:8 }}>
-                <input ref={inputRef} value={inputVal}
-                  onChange={e => setInputVal(e.target.value)}
-                  onKeyDown={e => e.key === "Enter" && handleAdd()}
-                  placeholder={mode === "billed" ? "e.g. 99213-25 or 73030-26-RT" : "e.g. 11042-59 or 73030-26-RT"}
-                  style={{ flex:1, padding:"10px 12px", borderRadius:8, border:`2px solid ${BORDER}`, background:"#0a1525", color:"#d0e8ff", fontSize:13, fontFamily:"monospace", outline:"none", boxSizing:"border-box" }}
-                />
-                <button onClick={handleAdd}
-                  style={{ padding:"10px 16px", borderRadius:8, border:"none", background:mode==="denied"?"rgba(239,68,68,0.15)":"rgba(56,189,248,0.12)", color:mode==="denied"?"#f87171":ACCENT, fontSize:12, fontWeight:700, cursor:"pointer", whiteSpace:"nowrap" }}>
-                  {mode === "billed" ? "+ Billed" : "+ Denied"}
-                </button>
-              </div>
-              <div style={{ fontSize:12, color:"#94a3b8", marginTop:5, lineHeight:1.5 }}>One CPT at a time. More than one modifier: 73030-26-RT. Diagnosis last: 99213-25 E11.9</div>
-              {error && <div style={{ marginTop:7, fontSize:12, color:"#f87171", background:"rgba(239,68,68,0.07)", border:"1px solid rgba(239,68,68,0.2)", borderRadius:7, padding:"6px 11px" }}>{error}</div>}
-            </div>
-
-            {(billedLines.length > 0 || deniedLines.length > 0) && (
-              <div style={{ borderTop:`1px solid ${BORDER}`, paddingTop:11, marginBottom:12 }}>
-                {billedLines.length > 0 && (
-                  <div style={{ marginBottom:7 }}>
-                    <span style={{ fontSize:10, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.07em", display:"block", marginBottom:4 }}>Billed ({billedLines.length})</span>
-                    {billedLines.map(l => (
-                      <Tag key={l.id} color="#38bdf8"
-                        label={`${l.cpt}${l.modifier?"-"+l.modifier:""}${l.dx?" ["+l.dx+"]":""}`}
-                        onRemove={() => setBilledLines(ls => ls.filter(x => x.id !== l.id))} />
-                    ))}
-                  </div>
-                )}
-                {deniedLines.length > 0 && (
-                  <div>
-                    <span style={{ fontSize:10, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.07em", display:"block", marginBottom:4 }}>Denied ({deniedLines.length})</span>
-                    {deniedLines.map(l => (
-                      <Tag key={l.id} color="#f87171"
-                        label={`${l.cpt}${l.modifier?"-"+l.modifier:""}${l.dx?" ["+l.dx+"]":""}`}
-                        onRemove={() => setDeniedLines(ls => ls.filter(x => x.id !== l.id))} />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ── STEP 3: PAYER NAME ── */}
-            <div style={{ marginBottom:14 }}>
-              <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:6, display:"flex", alignItems:"center", gap:7 }}>
-                <span style={{ background:"#1a2d47", color:"#3a5a7a", borderRadius:"50%", width:17, height:17, display:"inline-flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:800 }}>3</span>
-                Payer Name
-                <span style={{ fontWeight:400, color:"#2a4a6a", textTransform:"none", fontSize:11 }}>(recommended — required for auth &amp; coverage denial grounding)</span>
-              </div>
-              <input
-                value={payerName}
-                onChange={e => setPayerName(e.target.value)}
-                placeholder="e.g. Aetna, UnitedHealthcare, BCBS, Medicare of Georgia, Humana Medicare Advantage..."
-                style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:`2px solid ${BORDER}`, background:"#0a1525", color:"#8a9baa", fontSize:13, outline:"none", boxSizing:"border-box" }}
-              />
-            </div>
-
-            {/* ── STEP 4: RARC CODE ── */}
-            <div style={{ marginBottom:14 }}>
-              <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:6, display:"flex", alignItems:"center", gap:7 }}>
-                <span style={{ background:"#1a2d47", color:"#3a5a7a", borderRadius:"50%", width:17, height:17, display:"inline-flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:800 }}>4</span>
-                RARC / Remark Code
-                <span style={{ fontWeight:400, color:"#2a4a6a", textTransform:"none", fontSize:11 }}>(optional — e.g. M76, N115)</span>
-              </div>
-              <div style={{ display:"flex", gap:8, alignItems:"flex-start" }}>
-                <input
-                  value={rarcCode}
-                  onChange={e => setRarcCode(e.target.value)}
-                  placeholder="e.g. M76"
-                  style={{ width:110, padding:"9px 12px", borderRadius:8, border:`2px solid ${BORDER}`, background:"#0a1525", color:"#8a9baa", fontSize:13, outline:"none", boxSizing:"border-box", textTransform:"uppercase" }}
-                />
-                {rarcCode && RARC_CODES[rarcCode.trim().toUpperCase()] && (
-                  <div style={{ flex:1, padding:"8px 12px", borderRadius:8, background:"rgba(139,92,246,0.08)", border:"1.5px solid rgba(139,92,246,0.25)", fontSize:12, color:"#c4b5fd", lineHeight:1.5 }}>
-                    <span style={{ fontWeight:700, color:"#a78bfa" }}>{rarcCode.trim().toUpperCase()}: </span>
-                    {RARC_CODES[rarcCode.trim().toUpperCase()].description}
-                  </div>
-                )}
-                {rarcCode && !RARC_CODES[rarcCode.trim().toUpperCase()] && (
-                  <div style={{ flex:1, padding:"8px 12px", borderRadius:8, background:"rgba(100,116,139,0.08)", border:"1.5px solid rgba(100,116,139,0.2)", fontSize:12, color:"#64748b", lineHeight:1.5 }}>
-                    Code not in local dictionary — its official meaning will be resolved by AI in the analysis
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* ── STEP 5: ICD-10 DIAGNOSIS CODES ── */}
-            <div style={{ marginBottom:14 }}>
-              <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:6, display:"flex", alignItems:"center", gap:7 }}>
-                <span style={{ background:"#1a2d47", color:"#3a5a7a", borderRadius:"50%", width:17, height:17, display:"inline-flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:800 }}>5</span>
-                ICD-10 Diagnosis Code(s)
-                <span style={{ fontWeight:400, color:"#2a4a6a", textTransform:"none", fontSize:11 }}>(recommended for medical necessity &amp; coverage denials)</span>
-              </div>
-              <input
-                value={icd10Codes}
-                onChange={e => setIcd10Codes(e.target.value)}
-                placeholder="e.g. E11.9, M17.11, H25.11"
-                style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:`2px solid ${BORDER}`, background:"#0a1525", color:"#8a9baa", fontSize:13, outline:"none", boxSizing:"border-box", textTransform:"uppercase" }}
-              />
-            </div>
-
-            {/* ── STEP 6: PLACE OF SERVICE ── */}
-            <div style={{ marginBottom:14 }}>
-              <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:6, display:"flex", alignItems:"center", gap:7 }}>
-                <span style={{ background:"#1a2d47", color:"#3a5a7a", borderRadius:"50%", width:17, height:17, display:"inline-flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:800 }}>6</span>
-                Place of Service
-                <span style={{ fontWeight:400, color:"#2a4a6a", textTransform:"none", fontSize:11 }}>(recommended — improves auth &amp; medical necessity verdicts)</span>
-              </div>
-              <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-                <select
-                  value={placeOfService}
-                  onChange={e => setPlaceOfService(e.target.value)}
-                  style={{ flex:1, padding:"9px 12px", borderRadius:8, border:`2px solid ${placeOfService ? "#38bdf8" : BORDER}`, background:"#0a1525", color: placeOfService ? "#e2e8f0" : "#3a5a7a", fontSize:13, outline:"none", boxSizing:"border-box", cursor:"pointer", appearance:"none", WebkitAppearance:"none" }}
-                >
-                  <option value="">Select POS code...</option>
-                  {Object.entries(PLACE_OF_SERVICE).map(([code, label]) => (
-                    <option key={code} value={code}>{label}</option>
+            <div className="field code" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setShowDropdown(false); }}>
+              <label htmlFor="denial-code">Denial code</label>
+              <input id="denial-code" ref={codeRef} className="big" value={denialSearch} autoComplete="off" spellCheck={false} placeholder="CO-50" aria-describedby="code-meaning"
+                onFocus={() => setShowDropdown(true)}
+                onKeyDown={e => { if (e.key === "Escape") setShowDropdown(false); }}
+                onChange={e => { setDenialSearch(e.target.value); setDenialCode(toDenialCode(e.target.value)); setShowDropdown(true); setError(""); }} />
+              {showDropdown && denialSearch.trim() && options.length > 0 && (
+                <div className="codes">
+                  {options.map(([key, val]) => (
+                    <button type="button" key={key} onMouseDown={e => e.preventDefault()} onClick={() => { setDenialCode(key); setDenialSearch(key); setShowDropdown(false); setError(""); }}>
+                      <strong>{key}</strong><span>{val.label}</span>
+                    </button>
                   ))}
-                </select>
-                {placeOfService && (
-                  <span
-                    onClick={() => setPlaceOfService("")}
-                    style={{ flexShrink:0, fontSize:11, fontWeight:700, color:"#3a5a7a", cursor:"pointer", padding:"4px 8px", borderRadius:6, border:`1px solid ${BORDER}`, background:"#0a1525" }}
-                  >✕ Clear</span>
-                )}
-              </div>
-              {placeOfService && (
-                <div style={{ marginTop:6, padding:"7px 11px", borderRadius:7, background:"rgba(56,189,248,0.07)", border:"1.5px solid rgba(56,189,248,0.2)", fontSize:12, color:"#38bdf8", fontWeight:600 }}>
-                  📍 POS {placeOfService} — {PLACE_OF_SERVICE[placeOfService]}
                 </div>
               )}
+              <small id="code-meaning">{selectedCode ? `${denialCode}: ${selectedCode.label}` : denialCode ? `${denialCode}: not in the built-in list. The AI will look it up.` : "Type a code or a word, like auth."}</small>
             </div>
 
-            {askDate && (
-              <div style={{ marginBottom:14 }}>
-                <label htmlFor="dos" style={{ display:"block", fontSize:12.5, fontWeight:700, color:"#7dd3fc", marginBottom:6 }}>Date of service <span style={{ fontWeight:400, color:"#94a3b8" }}>(bundling rules change every quarter)</span></label>
-                <input id="dos" type="date" value={dateOfService} onChange={e => setDateOfService(e.target.value)}
-                  style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:`2px solid ${dateOfService ? "#38bdf8" : BORDER}`, background:"#0a1525", color:"#e2e8f0", fontSize:13, outline:"none", boxSizing:"border-box", colorScheme:"dark" }} />
-                <p style={{ margin:"6px 0 0", fontSize:12, color:"#94a3b8", lineHeight:1.5 }}>Also add every other code billed that day under Billed CPTs.</p>
-              </div>
-            )}
+            <label className="field">Denied CPT
+              <input ref={cptRef} className="big" value={deniedText} autoComplete="off" spellCheck={false} placeholder="95810" aria-invalid={!!cptError}
+                onChange={e => { setDeniedText(e.target.value); setCptError(""); }}
+                onBlur={() => setCptError(parseLines(deniedText).error)} />
+              {cptError ? <small className="bad" role="alert">{cptError}</small>
+                : deniedLines.length > 1 || deniedLines.some(l => l.modifier || l.dx)
+                  ? <small>Read as: {deniedLines.map(l => `${l.cpt}${l.modifier ? ` with ${l.modifiers.join(", ")}` : ""}${l.dx ? ` for ${l.dx}` : ""}`).join("; ")}</small>
+                  : <small>Modifiers with a dash: 73721-RT. Commas between CPTs.</small>}
+            </label>
 
-            {/* ── STEP 7: ADDITIONAL CONTEXT ── */}
-            <div style={{ marginBottom:14 }}>
-              <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:6, display:"flex", alignItems:"center", gap:7 }}>
-                <span style={{ background:"#1a2d47", color:"#3a5a7a", borderRadius:"50%", width:17, height:17, display:"inline-flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:800 }}>7</span>
-                Additional Context
-                <span style={{ fontWeight:400, color:"#2a4a6a", textTransform:"none", fontSize:11 }}>(optional)</span>
-              </div>
-              <textarea value={additionalContext} onChange={e => setAdditionalContext(e.target.value)} rows={2}
-                placeholder="e.g. Auth was obtained, payer is Medicare, modifier -25 was on claim..."
-                style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:`2px solid ${BORDER}`, background:"#0a1525", color:"#8a9baa", fontSize:12, outline:"none", resize:"vertical", boxSizing:"border-box", lineHeight:1.5 }} />
-            </div>
+            <label className="field">Payer
+              <input value={payerName} onChange={e => setPayerName(e.target.value)} placeholder="Medicare of Georgia" autoComplete="off" />
+              <small>For Medicare, add the state.</small>
+            </label>
 
-            <div style={{ display:"flex", gap:9 }}>
-              <button onClick={runAnalysis} disabled={loading}
-                style={{ flex:1, padding:"12px", borderRadius:10, border:"none", background:loading?"#0f1929":`linear-gradient(135deg,${ACCENT},#0284c7)`, color:loading?"#3a5a7a":"#03111f", fontSize:14, fontWeight:800, cursor:loading?"not-allowed":"pointer", boxShadow:loading?"none":"0 4px 18px rgba(56,189,248,0.2)" }}>
-                {loading ? "🔍  Analyzing..." : "⚡  Analyze — True or False Denial?"}
-              </button>
-              {(billedLines.length>0||deniedLines.length>0||denialCode||result) && (
-                <button onClick={reset} style={{ padding:"12px 15px", borderRadius:10, border:`1.5px solid ${BORDER}`, background:"transparent", color:"#3a5a7a", fontSize:12, fontWeight:600, cursor:"pointer" }}>Reset</button>
-              )}
+            <label className="field">Diagnosis (ICD-10)
+              <input value={icd10Codes} onChange={e => setIcd10Codes(e.target.value.toUpperCase())} placeholder="R06.83" autoComplete="off" spellCheck={false} />
+              {group === "medNec" && !icd10Codes.trim() && !deniedLines.some(l => l.dx) && <small>This denial is about the diagnosis, so add it.</small>}
+            </label>
+
+            {front.map(k => boxes[k])}
+
+            <details className="wide more">
+              <summary>Add more details{filledRest ? " (some filled in)" : ""}</summary>
+              <div className="more-grid">{rest.map(k => boxes[k])}</div>
+            </details>
+
+            {error && <p className="wide bad" role="alert">{error}</p>}
+            <div className="wide actions">
+              <button type="submit" className="go" disabled={loading}>{loading ? "Checking..." : "Find the fix"}</button>
+              {(denialSearch || deniedText || pasted || payerName || result) && <button type="button" className="clear" onClick={reset} disabled={loading}>Start over</button>}
             </div>
-          </div>
+          </form>
 
           {/* ── LOADING STATE — context-aware with stage cycling ── */}
           {loading && (() => {
@@ -1397,14 +1240,14 @@ export default function DenialAnalyzer() {
             return (
               <div style={{ background:CARD, border:`1px solid ${BORDER}`, borderRadius:16, padding:"28px 20px", textAlign:"center" }}>
                 <div style={{ fontSize:28, marginBottom:10 }}>{cfg.icon}</div>
-                <div style={{ fontSize:14, color:"#7a9bbf", fontWeight:600, marginBottom:5, minHeight:22 }}>
+                <div style={{ fontSize:15, color:"#4a5072", fontWeight:600, marginBottom:5, minHeight:22 }}>
                   {cfg.stages[loadingStage]}
                 </div>
-                <div style={{ fontSize:12, color:"#2a4a6a", marginBottom: isGrounded ? 10 : 0 }}>
+                <div style={{ fontSize:14, color:"#4a5072", marginBottom: isGrounded ? 10 : 0 }}>
                   {cfg.sub}
                 </div>
                 {isGrounded && (
-                  <div style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:11, fontWeight:700, color:ACCENT, background:"rgba(56,189,248,0.07)", border:`1px solid rgba(56,189,248,0.2)`, borderRadius:6, padding:"4px 11px" }}>
+                  <div style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:14, fontWeight:700, color:ACCENT, background:"rgba(56,189,248,0.07)", border:`1px solid rgba(56,189,248,0.2)`, borderRadius:6, padding:"4px 11px" }}>
                     <span style={{ width:6, height:6, borderRadius:"50%", background:ACCENT, display:"inline-block", animation:"pulse2 1.2s infinite" }}/>
                     Live web search active — may take 10–15 seconds
                   </div>
@@ -1425,24 +1268,24 @@ export default function DenialAnalyzer() {
                 <div style={{ display:"flex", alignItems:"center", gap:14 }}>
                   <span style={{ fontSize:36 }}>{vi}</span>
                   <div style={{ flex:1 }}>
-                    <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.09em", marginBottom:3 }}>
+                    <div style={{ fontSize:14, fontWeight:700, color:"#4a5072", marginBottom:3 }}>
                       Denial Analysis — {result.denialCode}{result.rarcCode ? ` + ${result.rarcCode}` : ""}
                     </div>
                     <div style={{ fontSize:22, fontWeight:800, color:vc, marginBottom:3 }}>{vl}</div>
-                    {ai.verdictSummary && <p style={{ margin:0, fontSize:13, color:"#7a9bbf", lineHeight:1.6 }}>{ai.verdictSummary}</p>}
+                    {ai.verdictSummary && <p style={{ margin:0, fontSize:15, color:"#4a5072", lineHeight:1.6 }}>{ai.verdictSummary}</p>}
                     <div style={{ marginTop:8 }}>
                       {bundlingLeads
-                        ? <span style={{ fontSize:10, fontWeight:700, color:"#34d399", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 8px" }}>🏛️ Checked against CMS data</span>
+                        ? <span style={{ fontSize:13, fontWeight:700, color:"#0b6b3a", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 8px" }}>🏛️ Checked against CMS data</span>
                         : (ai.coverageCheck?.matches || []).some(m => m.match_quality === "GROUP")
-                        ? <span style={{ fontSize:10, fontWeight:700, color:"#34d399", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 8px" }}>🏛️ CMS Coverage Data — Group-Confirmed</span>
+                        ? <span style={{ fontSize:13, fontWeight:700, color:"#0b6b3a", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 8px" }}>🏛️ CMS Coverage Data — Group-Confirmed</span>
                         : ai.wasGrounded
-                          ? <span style={{ fontSize:10, fontWeight:700, color:"#34d399", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 8px" }}>{aiLeads ? "🌐 AI verdict, based on the sources below" : "🌐 Web-Grounded — Live CMS/Payer Data"}</span>
-                          : <span style={{ fontSize:10, fontWeight:700, color:"#64748b", background:"rgba(100,116,139,0.1)", border:"1px solid rgba(100,116,139,0.25)", borderRadius:4, padding:"2px 8px" }}>🧠 AI Knowledge Only — Verify with CMS</span>
+                          ? <span style={{ fontSize:13, fontWeight:700, color:"#0b6b3a", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 8px" }}>{aiLeads ? "🌐 AI verdict, based on the sources below" : "🌐 Web-Grounded — Live CMS/Payer Data"}</span>
+                          : <span style={{ fontSize:13, fontWeight:700, color:"#4a5072", background:"rgba(100,116,139,0.1)", border:"1px solid rgba(100,116,139,0.25)", borderRadius:4, padding:"2px 8px" }}>🧠 AI Knowledge Only — Verify with CMS</span>
                       }
                     </div>
                   </div>
                   {!["NOTES", "SURGERY", "PAYER"].includes(ai.bundlingHeadline) && <div style={{ textAlign:"center", flexShrink:0 }}>
-                    <div style={{ fontSize:10, color:"#3a5a7a", fontWeight:700, textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:5 }}>Confidence</div>
+                    <div style={{ fontSize:13, color:"#4a5072", fontWeight:700, marginBottom:5 }}>Confidence</div>
                     <div style={{ position:"relative", width:64, height:64 }}>
                       <svg width="64" height="64" viewBox="0 0 64 64">
                         <circle cx="32" cy="32" r="26" fill="none" stroke={BORDER} strokeWidth="6"/>
@@ -1451,7 +1294,7 @@ export default function DenialAnalyzer() {
                           strokeDashoffset={`${2*Math.PI*26*(1-(ai.confidence ?? 0)/100)}`}
                           strokeLinecap="round" transform="rotate(-90 32 32)"/>
                       </svg>
-                      <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:13, fontWeight:800, color:vc, fontFamily:"monospace" }}>
+                      <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:15, fontWeight:800, color:vc, fontFamily:"inherit" }}>
                         {ai.confidence ?? 0}%
                       </div>
                     </div>
@@ -1462,8 +1305,8 @@ export default function DenialAnalyzer() {
               <div style={{ background:CARD, border:`1px solid ${BORDER}`, borderRadius:16, padding:"18px 20px" }}>
                 {!cmsLeads && ai.denialRuleExplained && (
                   <div style={{ background:"rgba(56,189,248,0.06)", border:"1.5px solid rgba(56,189,248,0.2)", borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-                    <div style={{ fontSize:11, fontWeight:700, color:ACCENT, textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:7 }}>📖 What {result.denialCode} Means</div>
-                    <p style={{ margin:0, fontSize:13, color:"#a0bcce", lineHeight:1.7 }}>{ai.denialRuleExplained}</p>
+                    <div style={{ fontSize:14, fontWeight:700, color:ACCENT, marginBottom:7 }}>📖 What {result.denialCode} Means</div>
+                    <p style={{ margin:0, fontSize:15, color:"#0b1033", lineHeight:1.7 }}>{ai.denialRuleExplained}</p>
                   </div>
                 )}
 
@@ -1471,10 +1314,10 @@ export default function DenialAnalyzer() {
                 {ai.denialCodeDefinition && !result.codeInfo && (
                   <div style={{ background:`${ACCENT}0d`, border:`1.5px solid ${ACCENT}40`, borderRadius:11, padding:"12px 15px", marginBottom:11 }}>
                     <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:6 }}>
-                      <span style={{ fontSize:14 }}>✨</span>
-                      <span style={{ fontSize:11, fontWeight:700, color:ACCENT, textTransform:"uppercase", letterSpacing:"0.08em" }}>{result.denialCode} — Code Meaning (custom)</span>
+                      <span style={{ fontSize:15 }}>✨</span>
+                      <span style={{ fontSize:14, fontWeight:700, color:ACCENT }}>{result.denialCode} — Code Meaning (custom)</span>
                     </div>
-                    <p style={{ margin:0, fontSize:12, color:"#7a9bbf", lineHeight:1.7 }}>{ai.denialCodeDefinition}</p>
+                    <p style={{ margin:0, fontSize:14, color:"#4a5072", lineHeight:1.7 }}>{ai.denialCodeDefinition}</p>
                   </div>
                 )}
 
@@ -1482,10 +1325,10 @@ export default function DenialAnalyzer() {
                 {ai.rarcDefinition && result.rarcCode && (
                   <div style={{ background:"rgba(139,92,246,0.06)", border:"1.5px solid rgba(139,92,246,0.25)", borderRadius:11, padding:"12px 15px", marginBottom:11 }}>
                     <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:6 }}>
-                      <span style={{ fontSize:14 }}>🏷️</span>
-                      <span style={{ fontSize:11, fontWeight:700, color:"#a78bfa", textTransform:"uppercase", letterSpacing:"0.08em" }}>RARC {result.rarcCode} — Remark Code Meaning</span>
+                      <span style={{ fontSize:15 }}>🏷️</span>
+                      <span style={{ fontSize:14, fontWeight:700, color:"#5b2bb0" }}>RARC {result.rarcCode} — Remark Code Meaning</span>
                     </div>
-                    <p style={{ margin:0, fontSize:12, color:"#7a9bbf", lineHeight:1.7 }}>{ai.rarcDefinition}</p>
+                    <p style={{ margin:0, fontSize:14, color:"#4a5072", lineHeight:1.7 }}>{ai.rarcDefinition}</p>
                   </div>
                 )}
 
@@ -1493,18 +1336,18 @@ export default function DenialAnalyzer() {
                 {ai.coverageCheck && !payerPolicyBox && (ai.coverageCheck.matches?.length > 0 || ai.coverageCheck.isMedicareAdvantage || ai.coverageCheck.issue) && (
                   <div style={{ background:"rgba(52,211,153,0.05)", border:"1.5px solid rgba(52,211,153,0.3)", borderRadius:11, padding:"12px 15px", marginBottom:11 }}>
                     <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:8 }}>
-                      <span style={{ fontSize:14 }}>🏛️</span>
-                      <span style={{ fontSize:11, fontWeight:700, color:"#34d399", textTransform:"uppercase", letterSpacing:"0.08em" }}>
-                        CMS Coverage Check{ai.coverageCheck.state ? ` — ${ai.coverageCheck.state}` : ""}
+                      <span style={{ fontSize:15 }}>🏛️</span>
+                      <span style={{ fontSize:14, fontWeight:700, color:"#0b6b3a" }}>
+                        CMS Coverage Check{ai.coverageCheck.state ? ": " : ""}<span style={{ textTransform:"capitalize" }}>{ai.coverageCheck.state}</span>
                       </span>
                     </div>
                     {ai.coverageCheck.isMedicareAdvantage && (
-                      <p style={{ margin:"0 0 8px", fontSize:11, color:"#f59e0b", lineHeight:1.6 }}>
+                      <p style={{ margin:"0 0 8px", fontSize:14, color:"#8a4b00", lineHeight:1.6 }}>
                         ⚠️ Medicare Advantage plan — any LCD/NCD shown is a strong reference, not a binding rule (MA plans may set their own policy).
                       </p>
                     )}
                     {ai.coverageCheck.issue && (
-                      <p style={{ margin:"0 0 8px", fontSize:12, color:"#f59e0b", lineHeight:1.6 }}>
+                      <p style={{ margin:"0 0 8px", fontSize:14, color:"#8a4b00", lineHeight:1.6 }}>
                         {{
                           NO_PAYER:       "CMS lookup not run: no payer entered. Type the payer with its state, e.g. Medicare of Georgia.",
                           NOT_MEDICARE:   "CMS lookup not run: this payer isn't recognized as Medicare, and LCDs/NCDs don't bind other payers. If it is a Medicare plan, include the word Medicare and the state.",
@@ -1521,7 +1364,7 @@ export default function DenialAnalyzer() {
                       const forCpt = ai.coverageCheck.matches.filter(m => m.cpt === cpt);
                       const good = [...new Set(forCpt.filter(m => m.icd_status === "COVERED" && m.match_quality === "GROUP").map(m => m.icd10))];
                       return (
-                        <p key={cpt} style={{ margin:"0 0 8px", fontSize:12.5, fontWeight:700, lineHeight:1.6, color: good.length ? "#34d399" : "#f59e0b" }}>
+                        <p key={cpt} style={{ margin:"0 0 8px", fontSize:14, fontWeight:700, lineHeight:1.6, color: good.length ? "#0b6b3a" : "#8a4b00" }}>
                           {good.length
                             ? `CPT ${cpt}: supported by ${good.join(", ")}. Confirm it was linked to this line on the claim.`
                             : `CPT ${cpt}: no entered diagnosis is confirmed as covered.`}
@@ -1530,39 +1373,39 @@ export default function DenialAnalyzer() {
                     })}
                     {[["unmatched","No policy data found for"],["failed","Lookup failed for"],["skipped","Too many codes, not checked"]].map(([k, label]) =>
                       !ai.coverageCheck.issue && ai.coverageCheck[k]?.length > 0 && (
-                        <p key={k} style={{ margin:"0 0 8px", fontSize:11.5, color:"#94a3b8", lineHeight:1.6 }}>
+                        <p key={k} style={{ margin:"0 0 8px", fontSize:14, color:"#4a5072", lineHeight:1.6 }}>
                           {label}: {ai.coverageCheck[k].map(p => p.icd10 ? `${p.cpt} + ${p.icd10}` : p.cpt).join("; ")}
                         </p>
                       ))}
                     <details open={ai.coverageCheck.matches?.length > 0 ? undefined : true}>
-                    {ai.coverageCheck.matches?.length > 0 && <summary style={{ fontSize:12.5, color:"#94a3b8", cursor:"pointer", marginBottom:8 }}>Policy details: {[...new Set(ai.coverageCheck.matches.map(m => m.contractor ? `${m.display_id} (${m.contractor})` : m.display_id))].join(", ")}</summary>}
+                    {ai.coverageCheck.matches?.length > 0 && <summary style={{ fontSize:14, color:"#4a5072", cursor:"pointer", marginBottom:8 }}>Policy details: {[...new Set(ai.coverageCheck.matches.map(m => m.contractor ? `${m.display_id} (${m.contractor})` : m.display_id))].join(", ")}</summary>}
                     {[...(ai.coverageCheck.matches || [])].sort((x, y) => (y.icd_status === "COVERED") - (x.icd_status === "COVERED")).map((m, i, arr) => {
                       const q = m.match_quality;
                       const dx = m.icd10 ? `ICD-10 ${m.icd10}` : "No diagnosis entered, so coverage";
                       let st;
-                      if (m.icd_status === "COVERED")         st = { c:"#34d399", label:"COVERED",         t:`${dx} supports medical necessity for CPT ${m.cpt}` };
-                      else if (m.icd_status === "NONCOVERED") st = { c:"#f87171", label:"NON-COVERED",     t:`${dx} does NOT support medical necessity for CPT ${m.cpt}` };
-                      else if (q === "DIFFERENT_GROUP")       st = { c:"#f59e0b", label:"DIFFERENT GROUP", t:`${dx} appears in this article but under a different procedure group — it does not establish coverage for CPT ${m.cpt}` };
-                      else                                    st = { c:"#94a3b8", label:"NOT LINKED",      t:`${dx} is not linked to CPT ${m.cpt} in this policy` };
+                      if (m.icd_status === "COVERED")         st = { c:"#0b6b3a", label:"COVERED",         t:`${dx} supports medical necessity for CPT ${m.cpt}` };
+                      else if (m.icd_status === "NONCOVERED") st = { c:"#b3261e", label:"NON-COVERED",     t:`${dx} does NOT support medical necessity for CPT ${m.cpt}` };
+                      else if (q === "DIFFERENT_GROUP")       st = { c:"#8a4b00", label:"DIFFERENT GROUP", t:`${dx} appears in this article but under a different procedure group — it does not establish coverage for CPT ${m.cpt}` };
+                      else                                    st = { c:"#4a5072", label:"NOT LINKED",      t:`${dx} is not linked to CPT ${m.cpt} in this policy` };
                       const qNote = q === "GROUP" ? "Confirmed in the same coverage group" : q === "DIFFERENT_GROUP" ? "Listed under a different procedure group" : !["COVERED", "NONCOVERED"].includes(m.icd_status) ? (m.icd10 ? "This diagnosis is not listed in the article" : "Enter an ICD-10 code to check coverage") : "Co-listed only — group structure unavailable, verify";
                       return (
                         <div key={i} style={{ marginBottom:8, paddingBottom:8, borderBottom: i < arr.length-1 ? "1px solid rgba(148,163,184,0.12)" : "none" }}>
                           <div style={{ display:"flex", alignItems:"center", gap:7, flexWrap:"wrap", marginBottom:3 }}>
-                            <span style={{ fontSize:10, fontWeight:700, color:st.c, background:`${st.c}18`, border:`1px solid ${st.c}55`, borderRadius:4, padding:"2px 7px" }}>{st.label}</span>
-                            {q === "GROUP" && <span style={{ fontSize:9, fontWeight:700, color:"#34d399", background:"rgba(52,211,153,0.12)", border:"1px solid rgba(52,211,153,0.4)", borderRadius:4, padding:"2px 6px" }}>GROUP-CONFIRMED</span>}
+                            <span style={{ fontSize:13, fontWeight:700, color:st.c, background:`${st.c}18`, border:`1px solid ${st.c}55`, borderRadius:4, padding:"2px 7px" }}>{st.label}</span>
+                            {q === "GROUP" && <span style={{ fontSize:13, fontWeight:700, color:"#0b6b3a", background:"rgba(52,211,153,0.12)", border:"1px solid rgba(52,211,153,0.4)", borderRadius:4, padding:"2px 6px" }}>GROUP-CONFIRMED</span>}
                             {m.url
-                              ? <a href={m.url} target="_blank" rel="noreferrer" style={{ fontSize:12, color:"#7dd3fc", fontWeight:600, textDecoration:"none" }}>{m.doc_type} {m.display_id} ↗</a>
-                              : <span style={{ fontSize:12, color:"#c8d8ea", fontWeight:600 }}>{m.doc_type} {m.display_id}</span>}
+                              ? <a href={m.url} target="_blank" rel="noreferrer" style={{ fontSize:14, color:"#1a2fd6", fontWeight:600, textDecoration:"none" }}>{m.doc_type} {m.display_id} ↗</a>
+                              : <span style={{ fontSize:14, color:"#0b1033", fontWeight:600 }}>{m.doc_type} {m.display_id}</span>}
                           </div>
-                          <p style={{ margin:0, fontSize:11.5, color:"#7a9bbf", lineHeight:1.6 }}>{m.title}</p>
-                          <p style={{ margin:"2px 0 0", fontSize:11, color:"#94a3b8", lineHeight:1.6 }}>Contractor: {m.contractor || "unknown — check it matches the MAC on the remittance"}</p>
-                          <p style={{ margin:"4px 0 0", fontSize:11.5, color:st.c, lineHeight:1.6 }}>{st.t}</p>
-                          <p style={{ margin:"3px 0 0", fontSize:10, color:"#5a7a9a", fontStyle:"italic" }}>{qNote}</p>
+                          <p style={{ margin:0, fontSize:14, color:"#4a5072", lineHeight:1.6 }}>{m.title}</p>
+                          <p style={{ margin:"2px 0 0", fontSize:14, color:"#4a5072", lineHeight:1.6 }}>Contractor: {m.contractor || "unknown — check it matches the MAC on the remittance"}</p>
+                          <p style={{ margin:"4px 0 0", fontSize:14, color:st.c, lineHeight:1.6 }}>{st.t}</p>
+                          <p style={{ margin:"3px 0 0", fontSize:13, color:"#4a5072", fontStyle:"italic" }}>{qNote}</p>
                         </div>
                       );
                     })}
                     {ai.coverageCheck.otherContractors?.length > 0 && (
-                      <p style={{ margin:"0 0 8px", fontSize:11.5, color:"#f59e0b", lineHeight:1.6 }}>
+                      <p style={{ margin:"0 0 8px", fontSize:14, color:"#8a4b00", lineHeight:1.6 }}>
                         Not used, from a different MAC (don't cite): {ai.coverageCheck.otherContractors.map(o => `${o.display_id} (${o.contractor})`).join("; ")}
                       </p>
                     )}
@@ -1572,7 +1415,7 @@ export default function DenialAnalyzer() {
                       const stale = !sync || sync.ageDays > 14;
                       const when = sync ? new Date(sync.lastSyncAt).toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" }) : null;
                       return (
-                        <p style={{ margin:"2px 0 0", fontSize: stale ? 11.5 : 10, color: stale ? "#f59e0b" : "#5a7a9a", lineHeight:1.5 }}>
+                        <p style={{ margin:"2px 0 0", fontSize: stale ? 14 : 13, color: stale ? "#8a4b00" : "#4a5072", lineHeight:1.5 }}>
                           {stale
                             ? `⚠️ ${sync ? `CMS data last synced ${when} (${sync.ageDays} days ago)` : "CMS sync date unknown"}. Policies may have changed: confirm on the CMS page before acting.`
                             : `Source: CMS Medicare Coverage Database, synced ${when}. Verify against current CMS coverage.`}
@@ -1607,8 +1450,8 @@ export default function DenialAnalyzer() {
                 <Fold on={cmsLeads || bundlingLeads} note={bundlingLeads ? "not from CMS" : undefined}>
                 {cmsLeads && ai.denialRuleExplained && (
                   <div style={{ background:"rgba(56,189,248,0.06)", border:"1.5px solid rgba(56,189,248,0.2)", borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-                    <div style={{ fontSize:11, fontWeight:700, color:ACCENT, textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:7 }}>📖 What {result.denialCode} Means</div>
-                    <p style={{ margin:0, fontSize:13, color:"#a0bcce", lineHeight:1.7 }}>{ai.denialRuleExplained}</p>
+                    <div style={{ fontSize:14, fontWeight:700, color:ACCENT, marginBottom:7 }}>📖 What {result.denialCode} Means</div>
+                    <p style={{ margin:0, fontSize:15, color:"#0b1033", lineHeight:1.7 }}>{ai.denialRuleExplained}</p>
                   </div>
                 )}
 
@@ -1616,26 +1459,26 @@ export default function DenialAnalyzer() {
                 {ai.ncciCurrency && (() => {
                   const c = ai.ncciCurrency;
                   const cfg = {
-                    current:  { color:"#34d399", bg:"rgba(52,211,153,0.06)",  bd:"rgba(52,211,153,0.3)",  icon:"✓",  title:"Source reflects the current NCCI cycle",
+                    current:  { color:"#0b6b3a", bg:"rgba(52,211,153,0.06)",  bd:"rgba(52,211,153,0.3)",  icon:"✓",  title:"Source reflects the current NCCI cycle",
                                 text:`The NCCI source the AI cited is on the ${c.sourceLabel || c.currentLabel} cycle — current as of today (${c.currentLabel}, ${c.currentWindow}).` },
-                    outdated: { color:"#f59e0b", bg:"rgba(245,158,11,0.06)", bd:"rgba(245,158,11,0.3)", icon:"⚠️", title:"Source may reference an older NCCI cycle",
+                    outdated: { color:"#8a4b00", bg:"rgba(245,158,11,0.06)", bd:"rgba(245,158,11,0.3)", icon:"⚠️", title:"Source may reference an older NCCI cycle",
                                 text:`The cited source appears to reference ${c.sourceLabel}. The current cycle is ${c.currentLabel} (${c.currentWindow}). Re-verify this CPT pair against the current NCCI edit file before acting.` },
-                    ahead:    { color:"#38bdf8", bg:"rgba(56,189,248,0.06)", bd:"rgba(56,189,248,0.3)", icon:"ℹ️", title:"Source references a later NCCI cycle",
+                    ahead:    { color:"#1a2fd6", bg:"rgba(56,189,248,0.06)", bd:"rgba(56,189,248,0.3)", icon:"ℹ️", title:"Source references a later NCCI cycle",
                                 text:`The cited source references ${c.sourceLabel}, ahead of the current ${c.currentLabel} cycle (${c.currentWindow}). Confirm the effective date applies to your date of service.` },
-                    unknown:  { color:"#94a3b8", bg:"rgba(148,163,184,0.06)", bd:"rgba(148,163,184,0.25)", icon:"❔", title:"NCCI cycle not stated on the cited source",
+                    unknown:  { color:"#4a5072", bg:"rgba(148,163,184,0.06)", bd:"rgba(148,163,184,0.25)", icon:"❔", title:"NCCI cycle not stated on the cited source",
                                 text:`The cited source did not state which NCCI cycle it reflects. The current cycle is ${c.currentLabel} (${c.currentWindow}) — verify this CPT pair against the current NCCI edit file.` },
                   }[c.status];
                   if (!cfg) return null;
                   return (
                     <div style={{ background:cfg.bg, border:`1.5px solid ${cfg.bd}`, borderRadius:11, padding:"12px 15px", marginBottom:11 }}>
                       <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:6 }}>
-                        <span style={{ fontSize:14 }}>{cfg.icon}</span>
-                        <span style={{ fontSize:11, fontWeight:700, color:cfg.color, textTransform:"uppercase", letterSpacing:"0.08em" }}>NCCI Edit Currency — {cfg.title}</span>
+                        <span style={{ fontSize:15 }}>{cfg.icon}</span>
+                        <span style={{ fontSize:14, fontWeight:700, color:cfg.color }}>NCCI Edit Currency — {cfg.title}</span>
                       </div>
-                      <p style={{ margin:0, fontSize:12, color:"#7a9bbf", lineHeight:1.7 }}>{cfg.text}</p>
+                      <p style={{ margin:0, fontSize:14, color:"#4a5072", lineHeight:1.7 }}>{cfg.text}</p>
                       <div style={{ marginTop:8, display:"flex", gap:8, flexWrap:"wrap" }}>
-                        <span style={{ fontSize:10, fontWeight:700, color:cfg.color, background:cfg.bg, border:`1px solid ${cfg.bd}`, borderRadius:4, padding:"2px 8px" }}>Current cycle: {c.currentLabel}</span>
-                        {c.sourceLabel && <span style={{ fontSize:10, fontWeight:700, color:"#7a9bbf", background:"rgba(148,163,184,0.08)", border:"1px solid rgba(148,163,184,0.25)", borderRadius:4, padding:"2px 8px" }}>Source cycle: {c.sourceLabel}</span>}
+                        <span style={{ fontSize:13, fontWeight:700, color:cfg.color, background:cfg.bg, border:`1px solid ${cfg.bd}`, borderRadius:4, padding:"2px 8px" }}>Current cycle: {c.currentLabel}</span>
+                        {c.sourceLabel && <span style={{ fontSize:13, fontWeight:700, color:"#4a5072", background:"rgba(148,163,184,0.08)", border:"1px solid rgba(148,163,184,0.25)", borderRadius:4, padding:"2px 8px" }}>Source cycle: {c.sourceLabel}</span>}
                       </div>
                     </div>
                   );
@@ -1645,97 +1488,97 @@ export default function DenialAnalyzer() {
                 {ai.lcdNcdReference?.type && ai.lcdNcdReference.type !== "NONE" && (
                   <div style={{ background:"rgba(220,38,38,0.05)", border:"1.5px solid rgba(220,38,38,0.3)", borderRadius:11, padding:"14px 15px", marginBottom:11 }}>
                     <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:9 }}>
-                      <div style={{ fontSize:11, fontWeight:700, color:"#f87171", textTransform:"uppercase", letterSpacing:"0.08em" }}>
+                      <div style={{ fontSize:14, fontWeight:700, color:"#b3261e" }}>
                         🏥 Governing {ai.lcdNcdReference.type} Policy
                       </div>
                       {ai.lcdVerification?.status === "VERIFIED"
-                        ? <span style={{ fontSize:10, fontWeight:700, color:"#34d399", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 7px" }}>✓ Active in CMS data</span>
+                        ? <span style={{ fontSize:13, fontWeight:700, color:"#0b6b3a", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 7px" }}>✓ Active in CMS data</span>
                         : ai.lcdVerification?.status === "INACTIVE"
-                          ? <span style={{ fontSize:10, fontWeight:700, color:"#f87171", background:"rgba(248,113,113,0.12)", border:"1px solid rgba(248,113,113,0.45)", borderRadius:4, padding:"2px 7px" }}>⛔ Not active — {ai.lcdVerification.docStatus}</span>
+                          ? <span style={{ fontSize:13, fontWeight:700, color:"#b3261e", background:"rgba(248,113,113,0.12)", border:"1px solid rgba(248,113,113,0.45)", borderRadius:4, padding:"2px 7px" }}>⛔ Not active — {ai.lcdVerification.docStatus}</span>
                         : ai.lcdVerification?.status === "STATUS_UNKNOWN"
-                          ? <span style={{ fontSize:10, fontWeight:700, color:"#f59e0b", background:"rgba(245,158,11,0.1)", border:"1px solid rgba(245,158,11,0.3)", borderRadius:4, padding:"2px 7px" }}>⚠️ In CMS data — status unconfirmed</span>
+                          ? <span style={{ fontSize:13, fontWeight:700, color:"#8a4b00", background:"rgba(245,158,11,0.1)", border:"1px solid rgba(245,158,11,0.3)", borderRadius:4, padding:"2px 7px" }}>⚠️ In CMS data — status unconfirmed</span>
                         : ai.lcdVerification?.status === "NOT_FOUND"
-                          ? <span style={{ fontSize:10, fontWeight:700, color:"#f87171", background:"rgba(248,113,113,0.12)", border:"1px solid rgba(248,113,113,0.45)", borderRadius:4, padding:"2px 7px" }}>⚠️ Not found in CMS data — unverified</span>
+                          ? <span style={{ fontSize:13, fontWeight:700, color:"#b3261e", background:"rgba(248,113,113,0.12)", border:"1px solid rgba(248,113,113,0.45)", borderRadius:4, padding:"2px 7px" }}>⚠️ Not found in CMS data — unverified</span>
                           : ai.wasGrounded
-                            ? <span style={{ fontSize:10, fontWeight:700, color:"#34d399", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 7px" }}>🌐 Found via Live Search</span>
-                            : <span style={{ fontSize:10, fontWeight:700, color:"#f59e0b", background:"rgba(245,158,11,0.1)", border:"1px solid rgba(245,158,11,0.3)", borderRadius:4, padding:"2px 7px" }}>⚠️ Verify Article Number</span>
+                            ? <span style={{ fontSize:13, fontWeight:700, color:"#0b6b3a", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.3)", borderRadius:4, padding:"2px 7px" }}>🌐 Found via Live Search</span>
+                            : <span style={{ fontSize:13, fontWeight:700, color:"#8a4b00", background:"rgba(245,158,11,0.1)", border:"1px solid rgba(245,158,11,0.3)", borderRadius:4, padding:"2px 7px" }}>⚠️ Verify Article Number</span>
                       }
                     </div>
                     {ai.lcdNcdReference.articleNumber && (
-                      <div style={{ fontSize:15, fontWeight:800, color:"#e2e8f0", marginBottom:3, fontFamily:"monospace", letterSpacing:"0.04em" }}>
+                      <div style={{ fontSize:17, fontWeight:800, color:"#0b1033", marginBottom:3, fontFamily:"inherit", letterSpacing:"0.04em" }}>
                         {ai.lcdNcdReference.articleNumber}
                       </div>
                     )}
                     {ai.lcdVerification?.status === "INACTIVE" && (
-                      <p style={{ margin:"0 0 8px", fontSize:11.5, color:"#f87171", lineHeight:1.6, fontWeight:600 }}>
+                      <p style={{ margin:"0 0 8px", fontSize:14, color:"#b3261e", lineHeight:1.6, fontWeight:600 }}>
                         ⛔ This policy is listed as "{ai.lcdVerification.docStatus}" in the CMS data. Do not cite it as current policy. Find the version in effect on the date of service.
                       </p>
                     )}
                     {ai.lcdVerification?.status === "NOT_FOUND" && (
-                      <p style={{ margin:"0 0 8px", fontSize:11.5, color:"#f87171", lineHeight:1.6, fontWeight:600 }}>
+                      <p style={{ margin:"0 0 8px", fontSize:14, color:"#b3261e", lineHeight:1.6, fontWeight:600 }}>
                         ⚠️ This article number was not found in the CMS coverage database — it may be inaccurate or fabricated by the AI. Do not cite it in an appeal without confirming it directly on CMS.
                       </p>
                     )}
                     {ai.lcdNcdReference.title && (
-                      <div style={{ fontSize:13, fontWeight:600, color:"#a0bcce", marginBottom:8 }}>
+                      <div style={{ fontSize:15, fontWeight:600, color:"#0b1033", marginBottom:8 }}>
                         {ai.lcdNcdReference.title}
                       </div>
                     )}
                     {ai.lcdNcdReference.summary && (
-                      <p style={{ margin:"0 0 10px", fontSize:12, color:"#7a9bbf", lineHeight:1.7 }}>
+                      <p style={{ margin:"0 0 10px", fontSize:14, color:"#4a5072", lineHeight:1.7 }}>
                         {ai.lcdNcdReference.summary}
                       </p>
                     )}
                     <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
                       {ai.lcdNcdReference.url ? (
                         <a href={ai.lcdNcdReference.url} target="_blank" rel="noopener noreferrer"
-                          style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:12, fontWeight:700, color:"#f87171", textDecoration:"none", background:"rgba(220,38,38,0.1)", border:"1px solid rgba(220,38,38,0.35)", borderRadius:6, padding:"6px 11px" }}>
+                          style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:14, fontWeight:700, color:"#b3261e", textDecoration:"none", background:"rgba(220,38,38,0.1)", border:"1px solid rgba(220,38,38,0.35)", borderRadius:6, padding:"6px 11px" }}>
                           📋 View {ai.lcdNcdReference.articleNumber || ai.lcdNcdReference.type} on CMS →
                         </a>
                       ) : (
                         <a href="https://www.cms.gov/medicare-coverage-database/search.aspx?contractStatus=active" target="_blank" rel="noopener noreferrer"
-                          style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:12, fontWeight:700, color:"#f87171", textDecoration:"none", background:"rgba(220,38,38,0.1)", border:"1px solid rgba(220,38,38,0.35)", borderRadius:6, padding:"6px 11px" }}>
+                          style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:14, fontWeight:700, color:"#b3261e", textDecoration:"none", background:"rgba(220,38,38,0.1)", border:"1px solid rgba(220,38,38,0.35)", borderRadius:6, padding:"6px 11px" }}>
                           🔍 Search CMS Coverage Database →
                         </a>
                       )}
                       <a href="https://www.cms.gov/medicare-coverage-database/search.aspx?contractStatus=active" target="_blank" rel="noopener noreferrer"
-                        style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:12, fontWeight:600, color:"#64748b", textDecoration:"none", background:"rgba(100,116,139,0.08)", border:"1px solid rgba(100,116,139,0.25)", borderRadius:6, padding:"6px 11px" }}>
+                        style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:14, fontWeight:600, color:"#4a5072", textDecoration:"none", background:"rgba(100,116,139,0.08)", border:"1px solid rgba(100,116,139,0.25)", borderRadius:6, padding:"6px 11px" }}>
                         🗂️ Browse Active LCDs/NCDs
                       </a>
                     </div>
                   </div>
                 )}
 
-                {isTrue  && <Section icon="❌" title="Why This Denial Is Valid"          color="#ef4444" items={ai.whyTrueDenial} />}
-                {isFalse && <Section icon="✅" title="Why This Denial Is Incorrect"      color="#22c55e" items={ai.whyFalseDenial} />}
-                {isFalse && ai.whyTrueDenial?.length>0  && <Section icon="⚠️" title="What Payer May Cite"        color="#f59e0b" items={ai.whyTrueDenial} />}
-                {isTrue  && ai.whyFalseDenial?.length>0 && <Section icon="💡" title="Potentially Disputable"     color="#a78bfa" items={ai.whyFalseDenial} />}
-                {isUncertain && ai.whyTrueDenial?.length>0  && <Section icon="⚖️" title="Factors Supporting the Denial"   color="#f59e0b" items={ai.whyTrueDenial} note="Cannot confirm without payer-specific contract terms or clinical documentation." />}
-                {isUncertain && ai.whyFalseDenial?.length>0 && <Section icon="💡" title="Factors Supporting a Dispute"    color="#94a3b8" items={ai.whyFalseDenial} note="Review against your provider agreement and the actual remittance before acting." />}
+                {isTrue  && <Section icon="❌" title="Why This Denial Is Valid"          color="#b3261e" items={ai.whyTrueDenial} />}
+                {isFalse && <Section icon="✅" title="Why This Denial Is Incorrect"      color="#0b6b3a" items={ai.whyFalseDenial} />}
+                {isFalse && ai.whyTrueDenial?.length>0  && <Section icon="⚠️" title="What Payer May Cite"        color="#8a4b00" items={ai.whyTrueDenial} />}
+                {isTrue  && ai.whyFalseDenial?.length>0 && <Section icon="💡" title="Potentially Disputable"     color="#5b2bb0" items={ai.whyFalseDenial} />}
+                {isUncertain && ai.whyTrueDenial?.length>0  && <Section icon="⚖️" title="Factors Supporting the Denial"   color="#8a4b00" items={ai.whyTrueDenial} note="Cannot confirm without payer-specific contract terms or clinical documentation." />}
+                {isUncertain && ai.whyFalseDenial?.length>0 && <Section icon="💡" title="Factors Supporting a Dispute"    color="#4a5072" items={ai.whyFalseDenial} note="Review against your provider agreement and the actual remittance before acting." />}
                 {isUncertain && (
                   <div style={{ background:"rgba(148,163,184,0.06)", border:"1.5px solid rgba(148,163,184,0.25)", borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-                    <div style={{ fontSize:11, fontWeight:700, color:"#94a3b8", textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:7 }}>❓ Why This Cannot Be Determined</div>
-                    <p style={{ margin:0, fontSize:13, color:"#7a9bbf", lineHeight:1.7 }}>{ai.verdictSummary}</p>
+                    <div style={{ fontSize:14, fontWeight:700, color:"#4a5072", marginBottom:7 }}>❓ Why This Cannot Be Determined</div>
+                    <p style={{ margin:0, fontSize:15, color:"#4a5072", lineHeight:1.7 }}>{ai.verdictSummary}</p>
                   </div>
                 )}
-                {ai.billingErrors?.length>0    && <Section icon="🔴" title="Billing Errors Identified"           color="#f87171" items={ai.billingErrors} note="These are the likely root cause of the denial." />}
+                {ai.billingErrors?.length>0    && <Section icon="🔴" title="Billing Errors Identified"           color="#b3261e" items={ai.billingErrors} note="These are the likely root cause of the denial." />}
                 {(() => {
                   const raw = Array.isArray(ai.modifierGuidance) ? ai.modifierGuidance : [ai.modifierGuidance];
                   const items = raw.filter(x => x && typeof x === "string" && !["null","none","n/a","na"].includes(x.trim().toLowerCase()));
-                  return items.length > 0 ? <Section icon="🏷️" title="Modifier Analysis" color="#c084fc" items={items} /> : null;
+                  return items.length > 0 ? <Section icon="🏷️" title="Modifier Analysis" color="#5b2bb0" items={items} /> : null;
                 })()}
                 {ai.correctiveActions?.length>0 && <Section icon="🔧" title={isUncertain ? "What to Do Next" : "How to Correct & Resubmit"} color={ACCENT} items={ai.correctiveActions} />}
-                {isFalse && ai.appealSteps?.length>0        && <Section icon="⚖️" title="Steps to Appeal & Get Paid" color="#22c55e"  items={ai.appealSteps} />}
-                {(isTrue || isUncertain) && ai.appealSteps?.length>0        && <Section icon="⚖️" title="Appeal Steps (if disputing)" color="#a78bfa" items={ai.appealSteps} />}
+                {isFalse && ai.appealSteps?.length>0        && <Section icon="⚖️" title="Steps to Appeal & Get Paid" color="#0b6b3a"  items={ai.appealSteps} />}
+                {(isTrue || isUncertain) && ai.appealSteps?.length>0        && <Section icon="⚖️" title="Appeal Steps (if disputing)" color="#5b2bb0" items={ai.appealSteps} />}
 
-                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:11, marginBottom:11 }}>
+                <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap:11, marginBottom:11 }}>
                   {!cmsLeads && ai.documentationNeeded?.length>0 && (
                     <div style={{ background:"rgba(255,255,255,0.02)", border:`1.5px solid ${BORDER}`, borderRadius:11, padding:"13px 15px" }}>
-                      <div style={{ fontSize:11, fontWeight:700, color:"#3a5a7a", textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:9 }}>📁 Documentation Needed</div>
+                      <div style={{ fontSize:14, fontWeight:700, color:"#4a5072", marginBottom:9 }}>📁 Documentation Needed</div>
                       {ai.documentationNeeded.map((d,i) => (
                         <div key={i} style={{ display:"flex", gap:7, alignItems:"flex-start", marginBottom:5 }}>
-                          <span style={{ color:"#3a5a7a", fontWeight:800, fontSize:12, flexShrink:0 }}>›</span>
-                          <span style={{ fontSize:12, color:"#7a9bbf", lineHeight:1.5 }}>{d}</span>
+                          <span style={{ color:"#4a5072", fontWeight:800, fontSize:14, flexShrink:0 }}>›</span>
+                          <span style={{ fontSize:14, color:"#4a5072", lineHeight:1.5 }}>{d}</span>
                         </div>
                       ))}
                     </div>
@@ -1744,25 +1587,25 @@ export default function DenialAnalyzer() {
                     {ai.timingAdvice && (
                       <div style={{ background:"rgba(245,158,11,0.06)", border:"1.5px solid rgba(245,158,11,0.25)", borderRadius:11, padding:"13px 15px", flex:1 }}>
                         <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:7 }}>
-                          <div style={{ fontSize:11, fontWeight:700, color:"#f59e0b", textTransform:"uppercase", letterSpacing:"0.07em" }}>⏰ Timing / Deadline</div>
-                          <span style={{ fontSize:10, fontWeight:700, color:"#f59e0b", background:"rgba(245,158,11,0.15)", border:"1px solid rgba(245,158,11,0.35)", borderRadius:4, padding:"2px 7px" }}>⚠️ Verify with payer</span>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#8a4b00" }}>⏰ Timing / Deadline</div>
+                          <span style={{ fontSize:13, fontWeight:700, color:"#8a4b00", background:"rgba(245,158,11,0.15)", border:"1px solid rgba(245,158,11,0.35)", borderRadius:4, padding:"2px 7px" }}>⚠️ Verify with payer</span>
                         </div>
-                        <p style={{ margin:0, fontSize:12, color:"#a0bcce", lineHeight:1.6 }}>{ai.timingAdvice}</p>
+                        <p style={{ margin:0, fontSize:14, color:"#0b1033", lineHeight:1.6 }}>{ai.timingAdvice}</p>
                       </div>
                     )}
                     {ai.escalationPath && (
                       <div style={{ background:"rgba(167,139,250,0.06)", border:"1.5px solid rgba(167,139,250,0.25)", borderRadius:11, padding:"13px 15px", flex:1 }}>
                         <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:7 }}>
-                          <div style={{ fontSize:11, fontWeight:700, color:"#c084fc", textTransform:"uppercase", letterSpacing:"0.07em" }}>🔺 Escalation Path</div>
-                          <span style={{ fontSize:10, fontWeight:700, color:"#c084fc", background:"rgba(167,139,250,0.15)", border:"1px solid rgba(167,139,250,0.35)", borderRadius:4, padding:"2px 7px" }}>⚠️ Verify with payer</span>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#5b2bb0" }}>🔺 Escalation Path</div>
+                          <span style={{ fontSize:13, fontWeight:700, color:"#5b2bb0", background:"rgba(167,139,250,0.15)", border:"1px solid rgba(167,139,250,0.35)", borderRadius:4, padding:"2px 7px" }}>⚠️ Verify with payer</span>
                         </div>
-                        <p style={{ margin:0, fontSize:12, color:"#a0bcce", lineHeight:1.6 }}>{ai.escalationPath}</p>
+                        <p style={{ margin:0, fontSize:14, color:"#0b1033", lineHeight:1.6 }}>{ai.escalationPath}</p>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {ai.preventionTips?.length>0 && <Section icon="🛡️" title="Prevention Tips" color="#34d399" items={ai.preventionTips} />}
+                {ai.preventionTips?.length>0 && <Section icon="🛡️" title="Prevention Tips" color="#0b6b3a" items={ai.preventionTips} />}
 
                 {!aiLeads && sourcesCard}
 
@@ -1770,15 +1613,15 @@ export default function DenialAnalyzer() {
 
                 {/* ── CMS Reference Links ── */}
                 <div style={{ background:"rgba(56,189,248,0.04)", border:`1.5px solid rgba(56,189,248,0.15)`, borderRadius:11, padding:"13px 15px", marginBottom:11 }}>
-                  <div style={{ fontSize:11, fontWeight:700, color:ACCENT, textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:10 }}>🔗 Verify Against Official Sources</div>
+                  <div style={{ fontSize:14, fontWeight:700, color:ACCENT, marginBottom:10 }}>🔗 Verify Against Official Sources</div>
                   <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
                     {([...CARC_GROUPS.ncci, ...CARC_GROUPS.modifier].includes(carcNumber(result.denialCode)) || result.codeInfo?.category === "NCCI Bundling" || MODIFIER_RARCS.includes(result.rarcCode)) && (
                       <a href="https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits" target="_blank" rel="noopener noreferrer"
                         style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 11px", borderRadius:8, background:"rgba(249,115,22,0.08)", border:"1px solid rgba(249,115,22,0.25)", textDecoration:"none" }}>
                         <span style={{ fontSize:16 }}>🔗</span>
                         <div>
-                          <div style={{ fontSize:12, fontWeight:700, color:"#f97316" }}>CMS NCCI Edit Tables</div>
-                          <div style={{ fontSize:11, color:"#6a7a8a" }}>Verify exact CPT code pair bundling edits</div>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#a33c00" }}>CMS NCCI Edit Tables</div>
+                          <div style={{ fontSize:14, color:"#4a5072" }}>Verify exact CPT code pair bundling edits</div>
                         </div>
                       </a>
                     )}
@@ -1787,8 +1630,8 @@ export default function DenialAnalyzer() {
                         style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 11px", borderRadius:8, background:"rgba(220,38,38,0.08)", border:"1px solid rgba(220,38,38,0.25)", textDecoration:"none" }}>
                         <span style={{ fontSize:16 }}>🏥</span>
                         <div>
-                          <div style={{ fontSize:12, fontWeight:700, color:"#f87171" }}>CMS LCD/NCD Database</div>
-                          <div style={{ fontSize:11, color:"#6a7a8a" }}>Look up Local &amp; National Coverage Determinations</div>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#b3261e" }}>CMS LCD/NCD Database</div>
+                          <div style={{ fontSize:14, color:"#4a5072" }}>Look up Local &amp; National Coverage Determinations</div>
                         </div>
                       </a>
                     )}
@@ -1797,8 +1640,8 @@ export default function DenialAnalyzer() {
                         style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 11px", borderRadius:8, background:"rgba(220,38,38,0.08)", border:"1px solid rgba(220,38,38,0.25)", textDecoration:"none" }}>
                         <span style={{ fontSize:16 }}>📋</span>
                         <div>
-                          <div style={{ fontSize:12, fontWeight:700, color:"#f87171" }}>CMS Coverage &amp; CPB Reference</div>
-                          <div style={{ fontSize:11, color:"#6a7a8a" }}>Verify coverage policies and clinical criteria</div>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#b3261e" }}>CMS Coverage &amp; CPB Reference</div>
+                          <div style={{ fontSize:14, color:"#4a5072" }}>Verify coverage policies and clinical criteria</div>
                         </div>
                       </a>
                     )}
@@ -1807,8 +1650,8 @@ export default function DenialAnalyzer() {
                         style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 11px", borderRadius:8, background:"rgba(236,72,153,0.08)", border:"1px solid rgba(236,72,153,0.25)", textDecoration:"none" }}>
                         <span style={{ fontSize:16 }}>🔐</span>
                         <div>
-                          <div style={{ fontSize:12, fontWeight:700, color:"#ec4899" }}>CMS Prior Authorization Guidelines</div>
-                          <div style={{ fontSize:11, color:"#6a7a8a" }}>Medicare prior auth requirements by service</div>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#a3155f" }}>CMS Prior Authorization Guidelines</div>
+                          <div style={{ fontSize:14, color:"#4a5072" }}>Medicare prior auth requirements by service</div>
                         </div>
                       </a>
                     )}
@@ -1817,8 +1660,8 @@ export default function DenialAnalyzer() {
                         style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 11px", borderRadius:8, background:"rgba(14,165,233,0.08)", border:"1px solid rgba(14,165,233,0.25)", textDecoration:"none" }}>
                         <span style={{ fontSize:16 }}>📅</span>
                         <div>
-                          <div style={{ fontSize:12, fontWeight:700, color:"#0ea5e9" }}>CMS Timely Filing Guidelines</div>
-                          <div style={{ fontSize:11, color:"#6a7a8a" }}>Medicare Claims Processing Manual — Chapter 1</div>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#1a2fd6" }}>CMS Timely Filing Guidelines</div>
+                          <div style={{ fontSize:14, color:"#4a5072" }}>Medicare Claims Processing Manual — Chapter 1</div>
                         </div>
                       </a>
                     )}
@@ -1826,16 +1669,16 @@ export default function DenialAnalyzer() {
                       style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 11px", borderRadius:8, background:"rgba(99,102,241,0.08)", border:"1px solid rgba(99,102,241,0.25)", textDecoration:"none" }}>
                       <span style={{ fontSize:16 }}>📋</span>
                       <div>
-                        <div style={{ fontSize:12, fontWeight:700, color:"#818cf8" }}>CMS Coverage Database</div>
-                        <div style={{ fontSize:11, color:"#6a7a8a" }}>Search active LCD, NCD, and Article policies</div>
+                        <div style={{ fontSize:14, fontWeight:700, color:"#5b2bb0" }}>CMS Coverage Database</div>
+                        <div style={{ fontSize:14, color:"#4a5072" }}>Search active LCD, NCD, and Article policies</div>
                       </div>
                     </a>
                     <a href="https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits/medicare-ncci-tools" target="_blank" rel="noopener noreferrer"
                       style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 11px", borderRadius:8, background:"rgba(52,211,153,0.08)", border:"1px solid rgba(52,211,153,0.25)", textDecoration:"none" }}>
                       <span style={{ fontSize:16 }}>🛠️</span>
                       <div>
-                        <div style={{ fontSize:12, fontWeight:700, color:"#34d399" }}>NCCI Tools &amp; Edit Files</div>
-                        <div style={{ fontSize:11, color:"#6a7a8a" }}>Download quarterly NCCI PTP &amp; MUE tables</div>
+                        <div style={{ fontSize:14, fontWeight:700, color:"#0b6b3a" }}>NCCI Tools &amp; Edit Files</div>
+                        <div style={{ fontSize:14, color:"#4a5072" }}>Download quarterly NCCI PTP &amp; MUE tables</div>
                       </div>
                     </a>
                   </div>
@@ -1843,23 +1686,21 @@ export default function DenialAnalyzer() {
 
                 {/* ── Disclaimer ── */}
                 <div style={{ background:"rgba(245,158,11,0.05)", border:"1.5px solid rgba(245,158,11,0.2)", borderRadius:11, padding:"12px 15px", marginBottom:11 }}>
-                  <div style={{ fontSize:11, fontWeight:700, color:"#f59e0b", textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:6 }}>⚠️ Important Disclaimer</div>
-                  <p style={{ margin:0, fontSize:11, color:"#6a7a8a", lineHeight:1.7 }}>
-                    This analysis is AI-generated based on general CARC/RARC knowledge and billing guidelines. It is <strong style={{ color:"#a0bcce" }}>not a substitute</strong> for official CMS NCCI edit tables, LCD/NCD policies, or payer-specific contracts. Always verify bundling decisions against the current quarterly NCCI edit files and applicable MAC LCD before submitting appeals. Results may not reflect payer-specific policies or the most recent CMS quarterly updates.
+                  <div style={{ fontSize:14, fontWeight:700, color:"#8a4b00", marginBottom:6 }}>⚠️ Important Disclaimer</div>
+                  <p style={{ margin:0, fontSize:14, color:"#4a5072", lineHeight:1.7 }}>
+                    This analysis is AI-generated based on general CARC/RARC knowledge and billing guidelines. It is <strong style={{ color:"#0b1033" }}>not a substitute</strong> for official CMS NCCI edit tables, LCD/NCD policies, or payer-specific contracts. Always verify bundling decisions against the current quarterly NCCI edit files and applicable MAC LCD before submitting appeals. Results may not reflect payer-specific policies or the most recent CMS quarterly updates.
                   </p>
                 </div>
 
                 <div style={{ display:"flex", gap:9, marginTop:4 }}>
-                  <button onClick={reset} style={{ flex:1, padding:"10px", borderRadius:9, border:`1.5px solid ${BORDER}`, background:"transparent", color:"#3a5a7a", fontSize:13, fontWeight:600, cursor:"pointer" }}>↺ Analyze Another Denial</button>
+                  <button onClick={reset} style={{ flex:1, padding:"10px", borderRadius:9, border:`1.5px solid ${BORDER}`, background:"transparent", color:"#1a2fd6", fontSize:15, fontWeight:600, cursor:"pointer" }}>↺ Analyze Another Denial</button>
                 </div>
               </div>
             </div>
           )}
 
-          <div style={{ textAlign:"center", marginTop:18, fontSize:11, color:"#1a2d47" }}>
-            CARC · RARC · PR · OA · All Denial Codes · For revenue cycle use only · Not a legal opinion
-          </div>
-        </div>
+          <p className="foot">For revenue cycle use only. Not a legal opinion.</p>
+        </main>
       </div>
     </>
   );
