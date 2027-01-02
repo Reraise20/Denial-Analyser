@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import s from "../../styles/jarvis.module.css";
-import { bestReading, bestVoice, inPieces, readCommand, readRecordReply, speakable, spell } from "../../lib/voice";
+import { bestReading, inPieces, readCommand, readRecordReply, speakable, spell } from "../../lib/voice";
 import { Icon } from "../ui";
 
 // The classic voice assistant (components/Voice.js) with a British voice, J.A.R.V.I.S. wording and its own panel.
@@ -28,16 +28,20 @@ const PROBLEMS = {
   network: "The browser's speech service couldn't be reached. Try again, or type in the form.",
 };
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const BRITISH = [/natural.*(ryan|thomas)|(ryan|thomas).*natural/i, /google uk english male/i, /\b(daniel|arthur|oliver)\b.*(premium|enhanced)/i, /\b(daniel|arthur|oliver|george|ryan|thomas)\b/i];
-function jarvisVoice(voices) {
-  const british = voices.filter(v => /^en[-_]GB/i.test(v.lang));
-  for (const re of BRITISH) { const v = british.find(x => re.test(x.name)); if (v) return v; }
-  return british[0] || bestVoice(voices);
+// Browsers don't say whether a voice is male, so this goes by name. The en-xx-x names are Android's.
+const MALE = /\bmale\b|\b(daniel|arthur|oliver|george|ryan|thomas|elliot|ethan|noah|alfie|david|mark|guy|christopher|eric|roger|steffan|andrew|brian|alex|aaron|evan|nathan|tom|fred|reed|rishi|ravi|prabhat|william|liam|connor|luke|lee|gordon|mitchell)\b|en-gb-x-(rjs|gbb|gbd)|en-us-x-(iol|iom|tpd)/i;
+const isMale = v => MALE.test(v.name) && !/female/i.test(v.name);
+// English voices, best first: male before the rest, then British, then the more natural ones.
+function rankVoices(voices) {
+  const score = v => (isMale(v) ? 4 : 0) + (/^en[-_]GB/i.test(v.lang) ? 2 : 0) + (/natural|premium|enhanced|google/i.test(v.name) ? 1 : 0);
+  return voices.filter(v => /^en/i.test(v.lang)).sort((x, y) => score(y) - score(x));
 }
 function greeting() {
   const h = new Date().getHours();
   return `Good ${h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"}, sir.`;
 }
+// A voice that isn't known to be male is lowered to sound deeper.
+const depth = v => (v && isMale(v) ? 0.9 : 0.6);
 const longDate = d => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
 
 export default function Voice({ claim, group, known, busy, answer, error, onFill, onAnalyze, onReset, onTab, guides, controls, onStage }) {
@@ -53,10 +57,12 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
   const run = useRef(0);          // a new number ends the conversation that was running
   const ear = useRef(null), finishEar = useRef(null), finishSpeech = useRef(null);
   const skipped = useRef(new Set()), step = useRef(0), phase = useRef("claim"); // phase: claim, checking, answer
+  const [voices, setVoices] = useState([]);   // English voices in this browser
+  const [chosen, setChosen] = useState("");   // the voice picked by the user
   const greeted = useRef(false);  // it greets once, not again for each claim
   const queued = useRef("");      // an answer given by a button
   const live = useRef({});
-  live.current = { claim, group, known, busy, answer, error, muted, onFill, onAnalyze, onReset, onTab, guides };
+  live.current = { claim, group, known, busy, answer, error, muted, chosen, onFill, onAnalyze, onReset, onTab, guides };
   const active = stage !== "off" && stage !== "paused";
 
   function silence() {
@@ -68,14 +74,17 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
   function close() { silence(); setStage("off"); setHeard(""); setFresh([]); setSummary(null); }
 
   useEffect(() => {
-    try { setMuted(localStorage.getItem("voice") === "muted"); } catch {}
-    window.speechSynthesis?.getVoices(); // some browsers only load the list once asked
-    return () => { run.current++; ear.current?.abort(); window.speechSynthesis?.cancel(); };
+    try { setMuted(localStorage.getItem("voice") === "muted"); setChosen(localStorage.getItem("jarvis-voice") || ""); } catch {}
+    const synth = window.speechSynthesis, load = () => setVoices(rankVoices(synth.getVoices()));
+    if (synth) { load(); synth.addEventListener?.("voiceschanged", load); } // some browsers only load the list once asked
+    return () => {
+      synth?.removeEventListener?.("voiceschanged", load);
+      run.current++; ear.current?.abort(); window.speechSynthesis?.cancel(); };
   }, []);
   // Typing in the form or leaving the tab closes the microphone.
   useEffect(() => {
     if (!active) return;
-    const typing = e => { if (e.target.matches?.("input:not([type=checkbox]), select, textarea")) pause("Paused while you type."); };
+    const typing = e => { if (e.target.dataset?.voicePicker) pause("Choose a voice."); else if (e.target.matches?.("input:not([type=checkbox]), select, textarea")) pause("Paused while you type."); };
     const hide = () => { if (document.hidden) pause("Paused."); };
     document.addEventListener("focusin", typing); document.addEventListener("visibilitychange", hide);
     return () => { document.removeEventListener("focusin", typing); document.removeEventListener("visibilitychange", hide); };
@@ -95,7 +104,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
     setStage("speaking");
     if (live.current.muted || !synth || !spoken) return wait(150);
     return new Promise(done => {
-      const pieces = inPieces(spoken), voice = jarvisVoice(synth.getVoices());
+      const pieces = inPieces(spoken), list = rankVoices(synth.getVoices()), voice = list.find(v => v.voiceURI === live.current.chosen) || list[0];
       let timer, over = false;
       const finish = () => { if (over) return; over = true; clearTimeout(timer); finishSpeech.current = null; synth.cancel(); setTimeout(done, 120); };
       const next = () => {
@@ -107,7 +116,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
         let passed = false;
         const pass = () => { if (!passed) { passed = true; next(); } };
         if (voice) u.voice = voice;
-        u.lang = voice?.lang || "en-GB"; u.rate = 1.04; u.pitch = 0.9; u.onend = pass; u.onerror = pass;
+        u.lang = voice?.lang || "en-GB"; u.rate = 1.04; u.pitch = depth(voice); u.onend = pass; u.onerror = pass;
         timer = setTimeout(pass, 2500 + piece.length * 110); // some browsers never report the end
         synth.speak(u);
       };
@@ -430,6 +439,15 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
   async function copySummary() {
     try { await navigator.clipboard.writeText(summary.parts.map(([name, body]) => (name ? `${name}: ${body}` : body)).join("\n")); setCopied(true); } catch {}
   }
+  function chooseVoice(uri) {
+    setChosen(uri);
+    try { localStorage.setItem("jarvis-voice", uri); } catch {}
+    const voice = voices.find(v => v.voiceURI === uri) || voices[0], synth = window.speechSynthesis;
+    if (!voice) return;
+    const u = new SpeechSynthesisUtterance("At your service, sir.");
+    u.voice = voice; u.lang = voice.lang; u.rate = 1.04; u.pitch = depth(voice);
+    synth.cancel(); synth.speak(u);
+  }
   function toggleMuted() {
     const next = !muted;
     setMuted(next); live.current.muted = next;
@@ -496,6 +514,14 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
             </li>
           ))}
         </ul>}
+        {voices.length > 1 && (
+          <label className="flex items-center gap-gutter-sm text-label-sm text-on-surface-variant">Voice
+            <select data-voice-picker="true" value={voices.some(v => v.voiceURI === chosen) ? chosen : ""} onChange={e => chooseVoice(e.target.value)} className="field max-w-xs flex-1 truncate pr-9">
+              <option value="">Automatic ({voices[0].name})</option>
+              {voices.map(v => <option key={v.voiceURI} value={v.voiceURI}>{v.name}{isMale(v) && !/\bmale\b/i.test(v.name) ? " (male)" : ""}</option>)}
+            </select>
+          </label>
+        )}
         <p className="text-label-sm text-on-surface-variant">Your browser may send audio to its own speech service. Don't say patient names, birth dates or member IDs.</p>
       </div>
     </section>
