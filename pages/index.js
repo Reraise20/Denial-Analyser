@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { Archivo } from "next/font/google";
 import Head from "next/head";
 import Lifecycle from "../components/Lifecycle";
+import VoiceGuide from "../components/VoiceGuide";
 import { lineText, parseLines, readRemittance } from "../lib/remittance";
 
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], display: "swap" });
@@ -879,6 +880,8 @@ export default function DenialAnalyzer() {
   // ── NEW: loading stage for cycling messages ────────────────────────────────
   const [loadingStage, setLoadingStage]   = useState(0);
 
+  const [talking, setTalking]             = useState(false);
+  const pauseVoice = useRef(null);
   const codeRef   = useRef(null);
   const cptRef    = useRef(null);
   const resultRef = useRef(null);
@@ -934,7 +937,16 @@ export default function DenialAnalyzer() {
     setJump({ stage: 6 });
   }
 
+  // An answer given by voice goes into the same box the biller could type in.
+  function fillByVoice(field, value) {
+    setError("");
+    if (field === "code") { setDenialCode(value); setDenialSearch(value); }
+    if (field === "cpt")  { setDeniedText(value); setCptError(""); }
+    ({ payer: setPayerName, dx: setIcd10Codes, billed: setBilledText, date: setDateOfService, pos: setPlaceOfService, rarc: setRarcCode })[field]?.(value);
+  }
+
   async function runAnalysis() {
+    pauseVoice.current?.(true);
     setError("");
     if (!denialCode) { setError("Enter the denial code from the remittance, like CO-50."); codeRef.current?.focus(); return; }
     const problem = parseLines(deniedText).error || (deniedLines.length ? "" : "Enter the CPT that was denied.");
@@ -1001,6 +1013,7 @@ export default function DenialAnalyzer() {
   }
 
   function reset() {
+    pauseVoice.current?.(true);
     setDenialCode(""); setDenialSearch(""); setDeniedText(""); setBilledText(""); setPasted(""); setPasteNote(""); setCptError("");
     setResult(null); setError(""); setAdditionalContext("");
     setRarcCode(""); setIcd10Codes(""); setPayerName(""); setPlaceOfService(""); setDateOfService("");
@@ -1102,16 +1115,22 @@ export default function DenialAnalyzer() {
           <div className="brand">Denial Analyzer</div>
           <button type="button" className="pause" onClick={togglePause}>{paused ? "Play background" : "Pause background"}</button>
         </header>
-        <Lifecycle calm={typing || loading || !!result} paused={paused} jump={jump} tag={deniedLines[0] ? [deniedLines[0].cpt, deniedLines[0].modifier].filter(Boolean).join("-") : ""} />
+        <Lifecycle calm={typing || talking || loading || !!result} paused={paused} jump={jump} tag={deniedLines[0] ? [deniedLines[0].cpt, deniedLines[0].modifier].filter(Boolean).join("-") : ""} />
 
         <main className="work">
           <h1>Let&apos;s get this claim moving again.</h1>
 
-          <form className="card claim" noValidate onSubmit={e => { e.preventDefault(); if (!loading) runAnalysis(); }} onFocus={e => setTyping(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))} onBlur={() => setTyping(false)}>
+          <form className="card claim" noValidate onSubmit={e => { e.preventDefault(); if (!loading) runAnalysis(); }} onFocus={e => { const box = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName); setTyping(box); if (box) pauseVoice.current?.(); }} onBlur={() => setTyping(false)}>
             <label className="field wide">Paste the remittance lines, or fill in the boxes below
               <textarea className="paste" value={pasted} onChange={e => handlePaste(e.target.value)} rows={3} spellCheck={false} placeholder={"SVC*HC:95810*895*0~\nCAS*CO*50*895~"} />
               <small>{pasteNote && <strong role="status">{pasteNote} </strong>}The pasted text stays on this page. Only the details in the boxes are sent.</small>
             </label>
+
+            <div className="wide">
+              <VoiceGuide claim={{ code: denialCode, cpt: deniedText, payer: payerName, dx: icd10Codes || deniedLines.map(l => l.dx).filter(Boolean).join(", "), billed: billedText, date: dateOfService, pos: placeOfService, rarc: rarcCode }}
+                extra={front} describe={code => DENIAL_CODES[code]?.label} toCode={toDenialCode} places={PLACE_OF_SERVICE} busy={loading} pauseRef={pauseVoice}
+                onAnswer={fillByVoice} onStage={stage => setJump({ stage })} onActive={setTalking} onFinish={runAnalysis} />
+            </div>
 
             <div className="field code" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setShowDropdown(false); }}>
               <label htmlFor="denial-code">Denial code</label>
@@ -1131,7 +1150,7 @@ export default function DenialAnalyzer() {
               <small id="code-meaning">{selectedCode ? `${denialCode}: ${selectedCode.label}` : denialCode ? `${denialCode}: not in the built-in list. The AI will look it up.` : "Type a code or a word, like auth."}</small>
             </div>
 
-            <label className="field">Denied CPT
+            <label className="field cpt">Denied CPT
               <input ref={cptRef} className="big" value={deniedText} autoComplete="off" spellCheck={false} placeholder="95810" aria-invalid={!!cptError}
                 onChange={e => { setDeniedText(e.target.value); setCptError(""); }}
                 onBlur={() => setCptError(parseLines(deniedText).error)} />
