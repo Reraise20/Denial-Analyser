@@ -5,8 +5,10 @@ import { RecordCard } from "./Records";
 const list = a => a.join(" and ");
 const indicator = r => ({ 0: "0 (no modifier allowed)", 1: "1 (a modifier is allowed if the notes support it)" }[r.indicator]);
 
-// Should the card ask about an earlier surgery? Not when CMS data already settles the denial.
-export const askSurgery = (check, f) => !f.neverPaid.length && !(check.results.length && check.results.every(r => r.outcome === "INCLUDED_NO_MODIFIER")) && !!(f.signal || f.surgery || !check.results.length || check.results.some(r => r.outcome === "NO_EDIT"));
+// The card always offers the earlier surgery check, except when CMS data already settles the denial.
+// CO-59 and B15 come back without a follow-up result, so they start from an empty one.
+export const NO_FOLLOW_UP = { code99024: false, modifiers: [], remark: false, signal: false, wrongModifiers: [], neverPaid: [], surgery: null, release: null };
+export const askSurgery = (check, f) => !f.neverPaid.length && !(check.results.length && check.results.every(r => r.outcome === "INCLUDED_NO_MODIFIER"));
 
 // Earlier surgery and never-paid codes. The biller adds the surgery here and the card updates without a new AI run.
 export function FollowUpCard({ f, payerName, onSurgery, ask }) {
@@ -51,13 +53,13 @@ export function FollowUpCard({ f, payerName, onSurgery, ask }) {
           <Row label="Search for">surgery codes 10004–69990 in the 90 days before the denied service. Enter what you find:</Row>
         </div>
         <div className="grid grid-cols-1 items-end gap-gutter-md sm:grid-cols-3">
-          <label className="flex flex-col gap-gutter-xs text-label-sm text-on-surface-variant">Prior surgery CPT
+          <label className="flex flex-col gap-gutter-xs text-label-sm text-on-surface-variant">Prior Surgery CPT
             <input type="text" placeholder="e.g. 27447" value={cpt} onChange={e => setCpt(e.target.value)} className="field" />
           </label>
-          <label className="flex flex-col gap-gutter-xs text-label-sm text-on-surface-variant">Prior surgery date
+          <label className="flex flex-col gap-gutter-xs text-label-sm text-on-surface-variant">Prior Surgery Date
             <input type="date" value={date} onChange={e => setDate(e.target.value)} className="field" />
           </label>
-          <button type="button" onClick={check} disabled={busy} className="btn-quiet"><Icon name="calculate" />{busy ? "Checking…" : "Check global days"}</button>
+          <button type="button" onClick={check} disabled={busy} className="btn-quiet"><Icon name="calculate" />{busy ? "Checking…" : "Check Global Days"}</button>
         </div>
         <p className="text-label-sm text-on-surface-variant">More than one surgery that day? Separate the codes with commas.</p>
         <div aria-live="polite" className="flex flex-col gap-gutter-md empty:hidden">
@@ -182,7 +184,7 @@ export function BundlingCard({ check, payerName, followUp, onShowRecords }) {
               <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-3">
                 <Tile mono denied={swapped} label={`Column 1 (comprehensive)${swapped ? ", denied" : ""}`}>{swapped ? r.code : r.with.join(", ")}</Tile>
                 <Tile mono denied={!swapped} label={`Column 2 (included)${swapped ? "" : ", denied"}`}>{swapped ? r.with.join(", ") : r.code}</Tile>
-                <Tile label="CMS edit reason">{r.reason || "Not stated"}</Tile>
+                <Tile label="CMS edit reason">{r.reason || "Not stated"}{r.modifiers.length > 0 && <span className="mt-gutter-xs block text-body-sm text-success">Modifier {r.modifiers.join(", ")} entered</span>}</Tile>
               </div>
             )}
             {r.ended.map(e => <p key={e.other + e.to} className="text-on-surface-variant">CMS lists an edit with {e.other} from {e.from}{e.to ? ` to ${e.to}` : ""}, but it wasn't active on this date.</p>)}

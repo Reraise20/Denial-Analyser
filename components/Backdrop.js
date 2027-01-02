@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-// Optional footage behind the diagram. Put the files in /public and set the paths, e.g. "/rcm-lifecycle.mp4".
-const VIDEO = "", POSTER = "";
+// The picture behind the diagram, and optional footage that replaces it. Both are files in /public, e.g. "/rcm-lifecycle.mp4".
+const VIDEO = "", POSTER = "/rcm-backdrop.jpg";
 
 const STAGES = [
   ["01", 110, 150, "ELIGIBILITY"], ["02", 450, 150, "ENCOUNTER & DOCS"], ["03", 800, 150, "CPT / ICD-10 CODING"], ["04", 1130, 150, "837 CLAIM SCRUB"],
@@ -67,6 +67,10 @@ export default function Backdrop({ paused }) {
       <div className="cinema-sweep-layer absolute -inset-1/4 bg-[radial-gradient(ellipse_at_center,rgba(137,206,255,0.18)_0%,rgba(52,211,153,0.08)_40%,transparent_72%)]" />
       <div className="absolute inset-0 bg-gradient-to-b from-surface/55 via-surface/15 to-surface/70" />
 
+      <div className="absolute inset-x-0 top-0 hidden justify-between px-6 pt-16 font-mono text-[11px] uppercase tracking-widest text-primary lg:flex">
+        <span>RCM lifecycle</span>
+        <span>Stage {String(stage).padStart(2, "0")}/07 · {paused ? "Paused" : "Playing"}</span>
+      </div>
       <svg ref={svg} viewBox="0 0 1280 520" fill="none" className="relative z-10 mx-auto my-auto w-full max-w-[1440px] opacity-85">
         <path id="rcm-loop" d="M90 150 H1190 C1235 150 1235 350 1190 350 H90 C45 350 45 150 90 150" stroke="#3E4850" strokeOpacity="0.55" strokeWidth="2" />
         <path d="M90 150 H1190" stroke="#89CEFF" strokeWidth="2" className="rcm-stream-line" />
@@ -83,6 +87,10 @@ export default function Backdrop({ paused }) {
           );
         })}
       </svg>
+      <div className="absolute inset-x-0 bottom-0 hidden justify-between px-6 pb-4 font-mono text-[11px] uppercase tracking-widest text-secondary lg:flex">
+        <span>CARC / RARC deterministic engine</span>
+        <span>CMS NCCI · LCD · Global surgery</span>
+      </div>
     </div>
   );
 }

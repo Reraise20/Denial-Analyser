@@ -4,7 +4,7 @@ import Backdrop from "../components/Backdrop";
 import VoiceButton from "../components/VoiceButton";
 import { Bullets, Callout, Card, Icon, Pill } from "../components/ui";
 import { AiSections, CodeMeaning, Fold, OfficialSources, SourcesCard } from "../components/Analysis";
-import { askSurgery, BundlingCard, BundlingRecords, bundlingRecords, FollowUpCard } from "../components/Bundling";
+import { askSurgery, NO_FOLLOW_UP, BundlingCard, BundlingRecords, bundlingRecords, FollowUpCard } from "../components/Bundling";
 import { CoverageCard, ScreeningCard } from "../components/Coverage";
 import { DocChecklist, PayerPolicyCheck, PolicyView } from "../components/Records";
 
@@ -457,7 +457,7 @@ export default function DenialAnalyzer() {
     setPaused(!paused);
   }
 
-  // Bundling edits change every quarter, so only these denials ask for the date of service.
+  // Bundling edits change every quarter, so the date of service is sent only for these denials.
   const askDate = [...CARC_GROUPS.ncci, "234"].includes(carcNumber(denialCode)) || rarcCode.trim().toUpperCase() === "M15";
   const selectedCode   = DENIAL_CODES[denialCode.toUpperCase()] || null;
   const search = denialSearch.trim().toLowerCase();
@@ -650,7 +650,7 @@ export default function DenialAnalyzer() {
       <div className="relative flex min-h-screen flex-col">
         <Backdrop paused={paused} />
 
-        <header className="relative z-30 border-b border-white/20 bg-surface/80 px-gutter-lg py-gutter-md shadow-[0_8px_24px_rgba(6,14,28,0.4)] backdrop-blur-md sm:px-page-margin lg:sticky lg:top-0">
+        <header className="relative z-30 border-b border-white/20 bg-surface/65 px-gutter-lg py-gutter-md shadow-[0_8px_24px_rgba(6,14,28,0.4)] backdrop-blur-md sm:px-page-margin lg:sticky lg:top-0">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-gutter-md">
             <div className="flex flex-wrap items-center gap-gutter-md">
               <div className="flex h-9 w-9 items-center justify-center rounded border border-primary/50 bg-surface-container/80 text-primary"><Icon name="clinical_notes" size={20} /></div>
@@ -680,7 +680,7 @@ export default function DenialAnalyzer() {
             </div>
 
             <div className="relative grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
-              <label className={label}>Denial code (CARC or RARC)
+              <label className={label}>Denial Code (CARC)
                 <input type="text" value={denialSearch} autoComplete="off" placeholder="e.g. CO-59, auth" className="field"
                   onChange={e => { setDenialSearch(e.target.value); setDenialCode(""); setShowDropdown(true); setSample(""); }}
                   onFocus={() => setShowDropdown(true)}
@@ -690,7 +690,7 @@ export default function DenialAnalyzer() {
                     if (e.key === "Enter" && typedCode) { const code = DENIAL_CODES[typedCode] || looksLikeCustomCode ? typedCode : filteredCodes[0]?.[0]; if (code) pickCode(code); }
                   }} />
               </label>
-              <label className={label}>Remark code (RARC), optional
+              <label className={label}>Remark Code (RARC)
                 <input type="text" value={rarcCode} onChange={e => setRarcCode(e.target.value)} placeholder="e.g. M144, N115" className="field uppercase placeholder:normal-case" />
               </label>
 
@@ -720,7 +720,7 @@ export default function DenialAnalyzer() {
 
             <div className="flex flex-col gap-gutter-sm rounded border border-white/20 p-gutter-md">
               <div className="flex items-center justify-between gap-gutter-sm">
-                <label htmlFor="cpt" className="text-label-sm text-on-surface-variant">CPT / HCPCS codes</label>
+                <label htmlFor="cpt" className="text-label-sm text-on-surface-variant">CPT / HCPCS Codes</label>
                 <div className="inline-flex rounded-sm border border-white/20 p-gutter-xs">
                   {[["billed", "Billed", "bg-primary/20 text-primary"], ["denied", "Denied", "bg-danger/20 text-danger"]].map(([m, text, on]) => (
                     <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m} className={`rounded-xs px-gutter-sm py-gutter-xs text-label-sm transition-colors ${mode === m ? on : "text-on-surface-variant hover:text-on-surface"}`}>{text}</button>
@@ -729,7 +729,7 @@ export default function DenialAnalyzer() {
               </div>
               <div className="flex items-center gap-gutter-sm">
                 <input id="cpt" type="text" ref={inputRef} value={inputVal} onChange={e => setInputVal(e.target.value)} onKeyDown={e => e.key === "Enter" && handleAdd()} placeholder="99214-25 or 30520" className="field flex-1" />
-                <button type="button" onClick={handleAdd} className="btn-accent"><Icon name="add" />{mode === "billed" ? "Add billed" : "Add denied"}</button>
+                <button type="button" onClick={handleAdd} className="btn-accent"><Icon name="add" />Add</button>
               </div>
               {entryError && <p role="alert" className="text-body-sm text-danger">{entryError}</p>}
               <p className="text-label-sm text-on-surface-variant">One CPT at a time, then modifiers, then a diagnosis: 73030-26-RT or 99213-25 E11.9</p>
@@ -738,19 +738,17 @@ export default function DenialAnalyzer() {
             </div>
 
             <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
-              <label className={`${label} ${askDate ? "" : "sm:col-span-2"}`}>Payer name
-                <input type="text" value={payerName} onChange={e => setPayerName(e.target.value)} placeholder="e.g. Aetna, Medicare of Georgia" className="field font-body" />
+              <label className={label}>Payer Name
+                <input type="text" value={payerName} onChange={e => setPayerName(e.target.value)} placeholder="e.g. Medicare of Georgia" className="field font-body" />
               </label>
-              {askDate && (
-                <label className={label}>Date of service
-                  <input type="date" value={dateOfService} onChange={e => setDateOfService(e.target.value)} className="field" />
-                </label>
-              )}
+              <label className={label}>Date of Service
+                <input type="date" value={dateOfService} onChange={e => setDateOfService(e.target.value)} className="field" />
+              </label>
               {askDate && <p className="text-label-sm text-on-surface-variant sm:col-span-2">Bundling rules change every quarter, so enter the date. Also add every other code billed that day under Billed.</p>}
-              <label className={label}>DX code(s) (ICD-10)
+              <label className={label}>DX Code(s) (ICD-10)
                 <input type="text" value={icd10Codes} onChange={e => setIcd10Codes(e.target.value)} placeholder="e.g. J34.2, E11.9" className="field uppercase placeholder:normal-case" />
               </label>
-              <label className={label}>Place of service (POS)
+              <label className={label}>Place of Service (POS)
                 <select value={placeOfService} onChange={e => setPlaceOfService(e.target.value)} className="field truncate pr-9">
                   <option value="">Select…</option>
                   {Object.entries(PLACE_OF_SERVICE).map(([code, text]) => <option key={code} value={code}>{text}</option>)}
@@ -760,7 +758,7 @@ export default function DenialAnalyzer() {
 
             <details className="group rounded border border-white/20 p-gutter-md">
               <summary className="flex cursor-pointer items-center justify-between rounded text-label-sm text-on-surface-variant hover:text-on-surface">
-                <span className="flex items-center gap-gutter-sm"><Icon name="tune" size={18} className="text-primary" />Policy link and notes{(policyInput.trim() || additionalContext.trim()) && <span className="text-primary">added</span>}</span>
+                <span className="flex items-center gap-gutter-sm"><Icon name="tune" size={18} className="text-primary" />Policy Link & Notes{(policyInput.trim() || additionalContext.trim()) && <span className="text-primary">added</span>}</span>
                 <Icon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
               </summary>
               <div className="mt-gutter-md flex flex-col gap-gutter-md border-t border-white/15 pt-gutter-md">
@@ -821,7 +819,7 @@ export default function DenialAnalyzer() {
               {/* All three panels stay mounted, so ticks and loaded policies survive a tab change. */}
               <div role="tabpanel" id="panel-verdict" aria-labelledby="tab-verdict" tabIndex={0} hidden={tab !== "verdict"} className="flex flex-col gap-gutter-lg rounded-md">
                 {ai.bundlingCheck && <BundlingCard check={ai.bundlingCheck} payerName={result.payerName} followUp={ai.followUp} onShowRecords={() => setTab("guide")} />}
-                {ai.bundlingCheck && ai.followUp && <FollowUpCard key={JSON.stringify([ai.bundlingCheck, result.claim])} f={ai.followUp} payerName={result.payerName} onSurgery={checkSurgery} ask={askSurgery(ai.bundlingCheck, ai.followUp)} />}
+                {ai.bundlingCheck && <FollowUpCard key={JSON.stringify([ai.bundlingCheck, result.claim])} f={ai.followUp || NO_FOLLOW_UP} payerName={result.payerName} onSurgery={checkSurgery} ask={askSurgery(ai.bundlingCheck, ai.followUp || NO_FOLLOW_UP)} />}
                 {coverage && !payerPolicyBox && (coverage.matches?.length > 0 || coverage.isMedicareAdvantage || coverage.issue) && <CoverageCard c={coverage} />}
                 {payerPolicyBox && (
                   <Callout tone="info" icon="fact_check" title="This payer uses its own policy">
