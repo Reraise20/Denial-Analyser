@@ -74,8 +74,7 @@ export default function Backdrop({ paused }) {
       <div className="cinema-sweep-layer absolute -inset-1/4 bg-[radial-gradient(ellipse_at_center,rgba(137,206,255,0.18)_0%,rgba(52,211,153,0.08)_40%,transparent_72%)]" />
       <div className="absolute inset-0 bg-gradient-to-b from-surface/55 via-surface/15 to-surface/70" />
 
-      <div className="absolute inset-x-0 top-0 hidden justify-between px-6 pt-16 font-mono text-[11px] uppercase tracking-widest text-primary lg:flex">
-        <span>RCM lifecycle</span>
+      <div className="absolute inset-x-0 top-0 hidden justify-end px-6 pt-16 font-mono text-[11px] uppercase tracking-widest text-primary lg:flex">
         <span>Stage {String(stage).padStart(2, "0")}/07 · {paused ? "Paused" : "Playing"}</span>
       </div>
       <svg ref={svg} viewBox="0 0 1280 520" fill="none" className="relative z-10 mx-auto my-auto w-full max-w-[1440px] opacity-85">
