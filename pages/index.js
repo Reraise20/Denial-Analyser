@@ -623,9 +623,35 @@ export default function DenialAnalyzer() {
   const documents = !cmsLeads && ai?.documentationNeeded?.length > 0 ? ai.documentationNeeded : [];
   // The same answer for voice: the verdict, then the steps one at a time.
   const cmsSteps = bundlingLeads ? (ai.bundlingCheck?.results || []).map(r => bundlingView(r).next) : [];
+  const text = list => [].concat(list || []).filter(x => typeof x === "string" && x.trim()).map(x => x.trim().replace(/([^.!?])$/, "$1."));
+  const cmsFound = [
+    ...(ai?.bundlingCheck?.results || []).map(r => bundlingView(r).head),
+    ...[...new Set((coverage?.matches || []).map(m => m.cpt))].map(cpt => {
+      const good = [...new Set(coverage.matches.filter(m => m.cpt === cpt && m.icd_status === "COVERED" && m.match_quality === "GROUP").map(m => m.icd10))];
+      return good.length ? `The CMS policy supports ${good.join(" and ")} for CPT ${cpt}.` : `The CMS data doesn't confirm the diagnosis for CPT ${cpt}.`;
+    }),
+    ...(["NOT_CONFIGURED", "LOOKUP_FAILED"].includes(coverage?.issue || ai?.bundlingCheck?.issue) ? ["The CMS lookup didn't run, so this answer comes from the AI only."] : []),
+  ];
   const spokenAnswer = ai && {
     intro: [`${verdictLabel}.`, headline || rest, ...stops].filter(Boolean).join(" "),
     fromAi: !cmsSteps.length,
+    // Built from the answer that's already on screen, so a summary can't add anything new.
+    get short() {
+      const [first] = text(this.steps);
+      return [["", [`${result.denialCode} on ${result.claim.deniedStr}: ${verdictLabel.toLowerCase()}.`, headline || text(rest)[0]].filter(Boolean).join(" ")], ...(first ? [[this.fromAi ? "Next, from the AI" : "Next", first]] : []), ...(stops.length ? [["Don't appeal yet if", stops[0]]] : [])];
+    },
+    get detailed() {
+      return [
+        ["Claim", `${result.denialCode}${result.codeInfo ? `, ${result.codeInfo.label}` : ""}${result.rarcCode ? `, with remark code ${result.rarcCode}` : ""}. Denied: ${result.claim.deniedStr}. ${/not provided/i.test(result.claim.billedStr) ? "" : `Billed: ${result.claim.billedStr}. `}${result.payerName ? `Payer: ${result.payerName}.` : ""}`.trim()],
+        ["Verdict", [`${verdictLabel}${scored && ai.confidence ? `, ${ai.confidence}% confidence` : ""}.`, headline, rest].filter(Boolean).join(" ")],
+        ["What CMS data shows", cmsFound.join(" ")],
+        ["Why, from the AI", text(isFalse ? ai.whyFalseDenial : ai.whyTrueDenial).slice(0, 3).join(" ")],
+        [this.fromAi ? "What to do, from the AI" : "What to do", text(this.steps).slice(0, 5).map((s, i, all) => (all.length > 1 ? `${i + 1}. ${s}` : s)).join(" ")],
+        ["Records", this.records],
+        ["Don't appeal yet if", stops.join(" ")],
+        ["Deadline, check with the payer", text(ai.timingAdvice).join(" ")],
+      ].filter(([, body]) => body);
+    },
     steps: (cmsSteps.length ? cmsSteps : [...(ai.correctiveActions || []), ...(isFalse ? ai.appealSteps || [] : [])]).filter(x => typeof x === "string" && x.trim()),
     records: bundled.length ? bundled.map(({ code, notes }) => `For ${code}, search for ${notes.search}. ${notes.open}`).join(" ")
       : documents.length ? `You need: ${documents.join("; ")}.` : policyLists.length > 0 || payerPolicyBox ? "Load the record list from the policy, in the Record Guide on screen." : "No records are listed for this one.",
