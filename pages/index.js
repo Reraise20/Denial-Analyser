@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from "react";
 import Head from "next/head";
 import Backdrop from "../components/Backdrop";
-import VoiceButton from "../components/VoiceButton";
+import Voice from "../components/Voice";
 import { Bullets, Callout, Card, Icon, Pill } from "../components/ui";
 import { AiSections, CodeMeaning, Fold, OfficialSources, SourcesCard } from "../components/Analysis";
-import { askSurgery, NO_FOLLOW_UP, BundlingCard, BundlingRecords, bundlingRecords, FollowUpCard } from "../components/Bundling";
+import { askSurgery, NO_FOLLOW_UP, BundlingCard, BundlingRecords, bundlingRecords, FollowUpCard, view as bundlingView } from "../components/Bundling";
 import { CoverageCard, ScreeningCard } from "../components/Coverage";
 import { DocChecklist, PayerPolicyCheck, PolicyView } from "../components/Records";
 
@@ -559,27 +559,22 @@ export default function DenialAnalyzer() {
     setPayerName(s.payer); setDateOfService(s.dos); setIcd10Codes(s.icd); setPlaceOfService(s.pos); setSample(s.id);
   }
 
-  // Voice: a denial code, a remark code or a command. Returns what was done, which the button shows.
-  function handleVoice(transcript) {
-    const said = transcript.toLowerCase();
-    const carc = said.match(/\b(c ?o|p ?r|o ?a|p ?i|c ?r)[\s-]*(\d{1,3})\b/) || said.match(/^\s*(?:denial |code )*()(\d{1,3})\W*$/);
-    const remark = said.match(/\b(m ?a|m|n)[\s-]*(\d{1,3})\b/);
-    if (loading) return "Still analyzing";
-    if (carc || remark) {
-      const c = carc && `${(carc[1] || "co").replace(" ", "").toUpperCase()}-${carc[2]}`, m = remark && `${remark[1].replace(" ", "").toUpperCase()}${remark[2]}`;
-      if (c) pickCode(c);
-      if (m) setRarcCode(m);
-      return `Set ${[c, m].filter(Boolean).join(" and ")}`;
-    }
-    if (/analy[sz]|\brun\b/.test(said)) {
-      if (!denialCode || !deniedLines.length) { runAnalysis(); return "More details needed"; }
-      runAnalysis(); return "Analyzing";
-    }
-    if (/\b(clear|reset|start over)\b/.test(said)) { reset(); return "Cleared"; }
-    const wanted = /guide|record/.test(said) ? "guide" : /checklist|policy/.test(said) ? "checklist" : /verdict|bundl/.test(said) ? "verdict" : null;
-    if (wanted && result) { setTab(wanted); return TABS.find(t => t[0] === wanted)[2]; }
-    return wanted ? "Analyze a denial first" : "Didn't catch that";
+  // What was said goes into the same boxes the biller can type in.
+  function fillByVoice(f) {
+    const lines = list => list.map(parseEntry).filter(l => !l.error);
+    setSample("");
+    if (f.code) pickCode(f.code);
+    if (f.rarc) setRarcCode(f.rarc);
+    if (f.denied) setDeniedLines(lines(f.denied));
+    if (f.billed) setBilledLines(lines(f.billed));
+    if (f.payer) setPayerName(f.payer);
+    if (f.dx) setIcd10Codes(f.dx);
+    if (f.date) setDateOfService(f.date);
+    if (f.pos && PLACE_OF_SERVICE[f.pos]) setPlaceOfService(f.pos);
   }
+  const spokenClaim = { code: denialCode, rarc, denied: deniedLines.map(l => [l.cpt, ...l.modifiers].join("-")).join(", "), billed: billedLines.map(l => [l.cpt, ...l.modifiers].join("-")).join(", "),
+    payer: payerName.trim(), dx: icd10Codes.trim() || deniedLines.map(l => l.dx).filter(Boolean).join(", "), date: dateOfService, pos: placeOfService };
+  const denialGroup = askDate ? "ncci" : Object.keys(CARC_GROUPS).find(g => CARC_GROUPS[g].includes(carcNumber(denialCode))) || "";
 
   const ai          = result?.ai;
   const isFalse     = ai?.verdict === "FALSE" || ai?.verdict === "LIKELY_FALSE";
@@ -626,6 +621,15 @@ export default function DenialAnalyzer() {
   const stops = [...new Set(loaded.map(([, p]) => p.stop).filter(Boolean))];
   const bundled = bundlingRecords(ai?.bundlingCheck);
   const documents = !cmsLeads && ai?.documentationNeeded?.length > 0 ? ai.documentationNeeded : [];
+  // The same answer for voice: the verdict, then the steps one at a time.
+  const cmsSteps = bundlingLeads ? (ai.bundlingCheck?.results || []).map(r => bundlingView(r).next) : [];
+  const spokenAnswer = ai && {
+    intro: [`${verdictLabel}.`, headline || rest, ...stops].filter(Boolean).join(" "),
+    fromAi: !cmsSteps.length,
+    steps: (cmsSteps.length ? cmsSteps : [...(ai.correctiveActions || []), ...(isFalse ? ai.appealSteps || [] : [])]).filter(x => typeof x === "string" && x.trim()),
+    records: bundled.length ? bundled.map(({ code, notes }) => `For ${code}, search for ${notes.search}. ${notes.open}`).join(" ")
+      : documents.length ? `You need: ${documents.join("; ")}.` : policyLists.length > 0 || payerPolicyBox ? "Load the record list from the policy, in the Record Guide on screen." : "No records are listed for this one.",
+  };
   const canLoadPolicy = policyLists.length > 0 || payerPolicyBox;
   const counts = { guide: loaded.reduce((n, [, p]) => n + p.records, 0) + bundled.length, checklist: loaded.reduce((n, [, p]) => n + p.data.items.length, 0) };
 
@@ -655,7 +659,7 @@ export default function DenialAnalyzer() {
             <div className="flex flex-wrap items-center gap-gutter-md">
               <div className="flex h-9 w-9 items-center justify-center rounded border border-primary/50 bg-surface-container/80 text-primary"><Icon name="clinical_notes" size={20} /></div>
               <h1 className="font-headline text-headline-md text-cream">Medical Billing Denial Analyzer</h1>
-              <VoiceButton onCommand={handleVoice} />
+              <Voice claim={spokenClaim} group={denialGroup} known={code => !!DENIAL_CODES[code]} busy={loading} answer={spokenAnswer} error={error} onFill={fillByVoice} onAnalyze={runAnalysis} onReset={reset} onTab={setTab} />
             </div>
             <div className="flex flex-wrap items-center gap-gutter-sm">
               <span className="text-label-sm text-on-surface-variant">Sample scenarios:</span>

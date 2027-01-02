@@ -1,7 +1,7 @@
 import { Html, Head, Main, NextScript } from "next/document";
 
 // Every icon used in the app, in alphabetical order (Google requires that). An icon missing here shows as cut-off text.
-const ICONS = ["add", "assignment", "bolt", "build", "calculate", "check_circle", "clinical_notes", "close", "content_copy", "error", "expand_more", "fact_check", "folder_open", "gavel", "graphic_eq", "help", "lightbulb", "link", "mic", "open_in_new", "pause_circle", "play_circle", "restart_alt", "schedule", "sell", "shield", "trending_up", "tune", "verified", "warning"];
+const ICONS = ["add", "assignment", "bolt", "build", "calculate", "check_circle", "clinical_notes", "close", "content_copy", "error", "expand_more", "fact_check", "folder_open", "gavel", "graphic_eq", "help", "lightbulb", "link", "mic", "open_in_new", "pause_circle", "play_circle", "restart_alt", "schedule", "sell", "shield", "trending_up", "tune", "verified", "volume_off", "volume_up", "warning"];
 
 export default function Document() {
   return (

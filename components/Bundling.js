@@ -123,7 +123,8 @@ export function BundlingRecords({ check }) {
   );
 }
 
-function view(r) {
+// What one bundling result means and what to do next. Shown on the card and read out by voice.
+export function view(r) {
   if (r.outcome === "INCLUDED_NO_MODIFIER") return { tone: "bad", head: `${r.code} is included in ${list(r.with)}. No modifier can separate them.`,
     next: "The denial is most likely right, so an appeal is unlikely to work. Check that both codes were billed correctly. If they were, follow your write-off process. Don't bill the patient for it unless your supervisor confirms it's allowed." };
   if (r.outcome === "INCLUDED_CHECK_NOTES") return { tone: "warn", head: `${r.code} is included in ${list(r.with)}, unless the notes show it was separate.`,
