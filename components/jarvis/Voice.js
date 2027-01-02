@@ -53,6 +53,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
   const run = useRef(0);          // a new number ends the conversation that was running
   const ear = useRef(null), finishEar = useRef(null), finishSpeech = useRef(null);
   const skipped = useRef(new Set()), step = useRef(0), phase = useRef("claim"); // phase: claim, checking, answer
+  const greeted = useRef(false);  // it greets once, not again for each claim
   const queued = useRef("");      // an answer given by a button
   const live = useRef({});
   live.current = { claim, group, known, busy, answer, error, muted, onFill, onAnalyze, onReset, onTab, guides };
@@ -146,7 +147,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
   // The next detail worth asking for. What matters depends on the kind of denial.
   function nextQuestion() {
     const { claim: c, group: g } = live.current;
-    const wanted = ["code", "cpt", ...(g === "ncci" ? ["billed", "date"] : []), "payer", ...(g === "medNec" ? ["state", "dx"] : g === "auth" ? ["pos"] : [])];
+    const wanted = ["code", "cpt", ...(g === "ncci" ? ["billed", "date"] : []), "payer", ...(g === "medNec" ? ["state"] : []), "dx", ...(g === "auth" ? ["pos"] : [])];
     const has = { ...c, cpt: c.denied, state: !/^\s*(original )?medicare\s*$/i.test(c.payer) };
     return wanted.find(k => !has[k] && !skipped.current.has(k)) || "confirm";
   }
@@ -172,7 +173,11 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
       const q = forced || nextQuestion(), c = live.current.claim, empty = !c.code && !c.denied && !forced;
       forced = "";
       if (q === "confirm") await say(`${lead} ${readBack()}. Shall I check it?`.trim(), "Say “yes”, or correct any detail, like “the payer is Aetna”.", `${lead} ${readBack(true)}. Shall I check it?`.trim());
-      else if (empty && !misses) await say(`${lead || greeting()} Tell me about the denial.`, `For example: “${EXAMPLE}”`);
+      else if (empty && !misses) {
+        const opening = lead || (greeted.current ? "Go ahead, sir." : greeting());
+        greeted.current = true;
+        await say(`${opening} Tell me about the denial.`, `For example: “${EXAMPLE}”`);
+      }
       else if (which) await say("Which of those was denied?", QUESTIONS.cpt[1]);
       else await say(`${lead} ${QUESTIONS[q][0]}`.trim(), QUESTIONS[q][1]);
       if (!on()) return;
