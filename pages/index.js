@@ -670,15 +670,17 @@ export default function DenialAnalyzer() {
           </div>
         </header>
 
-        <main className="relative z-10 mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 items-start gap-gutter-xl px-gutter-lg py-gutter-xl sm:px-page-margin lg:grid-cols-12">
+        <main className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-gutter-xl px-gutter-lg py-gutter-xl sm:px-page-margin">
 
           {/* ── Claim details ── */}
-          <aside className="glass-panel relative z-20 flex flex-col gap-gutter-lg p-gutter-lg sm:p-gutter-xl lg:col-span-4">
+          <aside className="glass-panel relative z-20 flex flex-col gap-gutter-lg p-gutter-lg sm:p-gutter-xl">
             <div className="flex items-center justify-between gap-gutter-sm border-b border-white/15 pb-gutter-md">
               <h2 className="flex items-center gap-gutter-sm font-headline text-headline-md text-cream"><Icon name="assignment" size={20} className="text-primary" />Claim Details</h2>
               <button type="button" onClick={reset} disabled={loading} className="rounded text-label-sm text-on-surface-variant transition-colors hover:text-primary">Clear</button>
             </div>
 
+            <div className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-3">
+            <div className="flex min-w-0 flex-col gap-gutter-md">
             <div className="relative grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
               <label className={label}>Denial Code (CARC)
                 <input type="text" value={denialSearch} autoComplete="off" placeholder="e.g. CO-59, auth" className="field"
@@ -709,13 +711,6 @@ export default function DenialAnalyzer() {
                   ))}
                 </div>
               )}
-
-              {(denialCode || rarc) && (
-                <div className="flex flex-col gap-gutter-xs text-body-sm sm:col-span-2">
-                  {denialCode && <p><span className="font-mono text-primary">{denialCode}</span> {selectedCode ? <><span className="text-cream">{selectedCode.label}.</span> <span className="text-on-surface-variant">{selectedCode.description}</span></> : <span className="text-on-surface-variant">Not in the dictionary. The AI will look up its official meaning.</span>}</p>}
-                  {rarc && <p><span className="font-mono text-primary">{rarc}</span> <span className="text-on-surface-variant">{rarcInfo?.description || "Not in the dictionary. The AI will look up its official meaning."}</span></p>}
-                </div>
-              )}
             </div>
 
             <div className="flex flex-col gap-gutter-sm rounded border border-white/20 p-gutter-md">
@@ -737,6 +732,9 @@ export default function DenialAnalyzer() {
               <LineChips label="Denied" denied lines={deniedLines} onRemove={id => setDeniedLines(ls => ls.filter(x => x.id !== id))} />
             </div>
 
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-gutter-md">
             <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
               <label className={label}>Payer Name
                 <input type="text" value={payerName} onChange={e => setPayerName(e.target.value)} placeholder="e.g. Medicare of Georgia" className="field font-body" />
@@ -755,7 +753,15 @@ export default function DenialAnalyzer() {
                 </select>
               </label>
             </div>
+              {(denialCode || rarc) && (
+                <div className="flex flex-col gap-gutter-xs text-body-sm">
+                  {denialCode && <p><span className="font-mono text-primary">{denialCode}</span> {selectedCode ? <><span className="text-cream">{selectedCode.label}.</span> <span className="text-on-surface-variant">{selectedCode.description}</span></> : <span className="text-on-surface-variant">Not in the dictionary. The AI will look up its official meaning.</span>}</p>}
+                  {rarc && <p><span className="font-mono text-primary">{rarc}</span> <span className="text-on-surface-variant">{rarcInfo?.description || "Not in the dictionary. The AI will look up its official meaning."}</span></p>}
+                </div>
+              )}
+            </div>
 
+            <div className="flex min-w-0 flex-col gap-gutter-md">
             <details className="group rounded border border-white/20 p-gutter-md">
               <summary className="flex cursor-pointer items-center justify-between rounded text-label-sm text-on-surface-variant hover:text-on-surface">
                 <span className="flex items-center gap-gutter-sm"><Icon name="tune" size={18} className="text-primary" />Policy Link & Notes{(policyInput.trim() || additionalContext.trim()) && <span className="text-primary">added</span>}</span>
@@ -777,10 +783,12 @@ export default function DenialAnalyzer() {
               <Icon name="bolt" size={20} />{loading ? "Analyzing…" : "Analyze Denial"}
             </button>
             <p className="text-center text-body-sm text-on-surface-variant">Don't enter patient names, birth dates or member IDs. What you type is sent to the AI.</p>
+            </div>
+            </div>
           </aside>
 
           {/* ── Results ── */}
-          <section ref={resultRef} className="flex min-w-0 scroll-mt-4 flex-col gap-gutter-lg lg:col-span-8 lg:scroll-mt-24">
+          <section ref={resultRef} className="flex min-w-0 scroll-mt-4 flex-col gap-gutter-lg lg:scroll-mt-24">
             {loading && <LoadingCard {...loadingSteps({ denialCode, rarcCode, payerName, icd10Codes, deniedLines })} />}
 
             {!loading && !ai && (
@@ -818,8 +826,11 @@ export default function DenialAnalyzer() {
 
               {/* All three panels stay mounted, so ticks and loaded policies survive a tab change. */}
               <div role="tabpanel" id="panel-verdict" aria-labelledby="tab-verdict" tabIndex={0} hidden={tab !== "verdict"} className="flex flex-col gap-gutter-lg rounded-md">
-                {ai.bundlingCheck && <BundlingCard check={ai.bundlingCheck} payerName={result.payerName} followUp={ai.followUp} onShowRecords={() => setTab("guide")} />}
-                {ai.bundlingCheck && <FollowUpCard key={JSON.stringify([ai.bundlingCheck, result.claim])} f={ai.followUp || NO_FOLLOW_UP} payerName={result.payerName} onSurgery={checkSurgery} ask={askSurgery(ai.bundlingCheck, ai.followUp || NO_FOLLOW_UP)} />}
+                {/* Two cards side by side. A card on its own takes the full width. */}
+                {ai.bundlingCheck && <div className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-2 lg:[&>:only-child]:col-span-2">
+                  <BundlingCard check={ai.bundlingCheck} payerName={result.payerName} followUp={ai.followUp} onShowRecords={() => setTab("guide")} />
+                  <FollowUpCard key={JSON.stringify([ai.bundlingCheck, result.claim])} f={ai.followUp || NO_FOLLOW_UP} payerName={result.payerName} onSurgery={checkSurgery} ask={askSurgery(ai.bundlingCheck, ai.followUp || NO_FOLLOW_UP)} />
+                </div>}
                 {coverage && !payerPolicyBox && (coverage.matches?.length > 0 || coverage.isMedicareAdvantage || coverage.issue) && <CoverageCard c={coverage} />}
                 {payerPolicyBox && (
                   <Callout tone="info" icon="fact_check" title="This payer uses its own policy">
