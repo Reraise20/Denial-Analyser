@@ -1,4 +1,74 @@
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { font-size: 16px; }
-body { background: #09111f; color: #e8f4ff; }
-@keyframes pulse2 { 0%,100%{opacity:0.3} 50%{opacity:1} }
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { color-scheme: dark; }
+  body { @apply bg-surface text-on-surface font-body text-body-md antialiased; }
+  [hidden] { display: none !important; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  a:focus-visible, button:focus-visible, summary:focus-visible, [role="tabpanel"]:focus-visible { @apply outline-none ring-2 ring-primary; }
+}
+
+@layer components {
+  .glass-panel {
+    @apply rounded-md border border-white/20 bg-surface/65 backdrop-blur-md;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 36px rgba(6, 14, 28, 0.45);
+  }
+  .field {
+    @apply w-full min-w-0 rounded border border-white/25 bg-surface-container-lowest/70 px-gutter-md py-gutter-sm font-mono text-mono-md text-cream transition-colors placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary;
+  }
+  .btn-quiet {
+    @apply inline-flex items-center justify-center gap-gutter-xs rounded border border-white/25 bg-white/[0.06] px-gutter-lg py-gutter-sm font-label text-label-lg text-cream transition-colors hover:border-primary disabled:cursor-wait disabled:opacity-60;
+  }
+  .btn-accent {
+    @apply inline-flex items-center justify-center gap-gutter-xs rounded border border-primary/40 bg-primary/15 px-gutter-md py-gutter-sm font-label text-label-lg text-primary transition-colors hover:bg-primary hover:text-on-primary disabled:cursor-wait disabled:opacity-60;
+  }
+  .pill {
+    @apply inline-flex items-center gap-gutter-xs rounded-full border px-gutter-md py-gutter-xs font-mono text-mono-sm;
+  }
+}
+
+.material-symbols-outlined {
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* Background motion */
+@keyframes cinemaDrift {
+  0%, 100% { transform: scale(1.03); }
+  33% { transform: scale(1.09) translate3d(-1.4%, -0.7%, 0); }
+  66% { transform: scale(1.06) translate3d(1%, -1.1%, 0); }
+}
+@keyframes cinemaSweep {
+  0%, 100% { transform: translate(-30%, -10%); opacity: 0.25; }
+  50% { transform: translate(25%, 8%); opacity: 0.5; }
+}
+@keyframes rcmFlow { from { stroke-dashoffset: 48; } to { stroke-dashoffset: 0; } }
+@keyframes rcmPulse {
+  0%, 100% { opacity: 0.6; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+.cinema-video-layer { animation: cinemaDrift 24s ease-in-out infinite; }
+.cinema-sweep-layer { animation: cinemaSweep 16s ease-in-out infinite; }
+.rcm-stream-line { stroke-dasharray: 8 8; animation: rcmFlow 1.4s linear infinite; }
+.rcm-node-active { animation: rcmPulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.motion-paused * { animation-play-state: paused !important; }
+
+/* Voice waveform */
+@keyframes voiceWave {
+  0%, 100% { transform: scaleY(0.35); opacity: 0.7; }
+  50% { transform: scaleY(1.1); opacity: 1; }
+}
+.voice-wave-bar { animation: voiceWave 1.6s ease-in-out infinite; }
+.voice-listening .voice-wave-bar { animation-duration: 0.65s; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
