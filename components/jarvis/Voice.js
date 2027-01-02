@@ -36,7 +36,7 @@ function jarvisVoice(voices) {
 }
 function greeting() {
   const h = new Date().getHours();
-  return `Good ${h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"}.`;
+  return `Good ${h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"}, sir.`;
 }
 const longDate = d => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
 
@@ -192,7 +192,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
         await wait(80); // lets the form update before choosing the next question
         if (!on()) return;
         if (command?.type === "analyze" && live.current.claim.code && live.current.claim.denied) return check();
-        lead = nextQuestion() === "confirm" ? "" : "Noted.";
+        lead = nextQuestion() === "confirm" ? "" : "Noted, sir.";
         continue;
       }
       if (command?.type === "stop") return close();
@@ -225,7 +225,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
         if (["code", "cpt", "confirm"].includes(q)) return pause(`I can't make that out. Type ${q === "code" ? "the denial code" : q === "cpt" ? "the denied CPT" : "it"} in the form.`, "Then tap the core to carry on.");
         skipped.current.add(q); lead = "Let's leave that one."; continue;
       }
-      lead = "I'm afraid I missed that."; forced = q === "confirm" ? "" : q;
+      lead = "I'm afraid I missed that, sir."; forced = q === "confirm" ? "" : q;
     }
   }
 
@@ -234,9 +234,9 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
     const id = run.current, on = () => run.current === id;
     live.current.onAnalyze();
     setHeard(""); setFresh([]);
-    await say("Running the analysis now.");
+    await say("Right away, sir. Running the analysis now.");
     if (on()) setStage("working");
-    for (let t = 1; on() && live.current.busy; t++) { await wait(250); if (t % 80 === 0 && on()) { await say("Still working on it."); if (on()) setStage("working"); } }
+    for (let t = 1; on() && live.current.busy; t++) { await wait(250); if (t % 80 === 0 && on()) { await say("Still working on it, sir."); if (on()) setStage("working"); } }
     if (!on()) return;
     if (!live.current.answer) { phase.current = "claim"; const why = live.current.error || "Please try again."; await say(`The check didn't work. ${why}`); if (on()) pause(`The check didn't work. ${why}`); return; }
     return talkAnswer(live.current.answer.intro);
@@ -259,7 +259,7 @@ export default function Voice({ claim, group, known, busy, answer, error, onFill
       const a = live.current.answer;
       if (!a) return talkClaim();
       const left = a.steps.length - step.current;
-      const offer = told ? "Will there be anything else?" : left > 0 ? (step.current ? "Next step?" : "Want to hear what to do?") : "Will there be anything else?";
+      const offer = told ? "Will there be anything else, sir?" : left > 0 ? (step.current ? "Next step?" : "Want to hear what to do?") : "Will there be anything else, sir?";
       const tip = `Say ${left > 0 ? "“yes”, " : ""}“appeal”, “records”, “short summary”, “detailed summary”, “new claim” or “stop”.`;
       if (!live.current.muted && text) { await say(text, ""); if (!on()) return; }
       await say(live.current.muted && text ? `${text} ${offer}` : offer, tip);
